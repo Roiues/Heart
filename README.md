@@ -9,6 +9,8 @@ It's a static site with no build step and no dependencies, and it works offline.
 - `style.css`: full-bleed canvas and the fallback styles
 - `app.js`: WebGL2 renderer (geometry, shaders, bloom, interaction)
 - `heartbeat.js`: heart rhythm and synthesized heartbeat audio
+- `install.sh`: one-line VPS quick installer
+- `heart.sh`: interactive `heart` CLI (domain deploy, HTTPS, update, uninstall)
 - `docs/nginx.conf.example`, `docs/部署说明.txt`: deployment notes
 
 ## How it works
@@ -74,6 +76,31 @@ It's a static site with no build step and no dependencies, and it works offline.
   same rhythm.
 
 ## Deploy on a VPS
+
+### One-line quick install (recommended)
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/VAR7IANT/Heart/main/install.sh)
+```
+
+Or deploy a domain directly in one command:
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/VAR7IANT/Heart/main/install.sh) --domain love.example.com
+```
+
+Once installed, type `heart` in the terminal to open the management panel (one-click domain + HTTPS via Nginx & Certbot, pull updates, check status, or complete uninstall), or run subcommands directly:
+
+```bash
+heart                  # interactive menu
+heart deploy <domain>  # bind/switch domain (Nginx + auto HTTPS)
+heart update           # pull latest updates and sync files & CLI
+heart status           # show version, domain, Nginx and SSL status
+heart ssl              # issue or renew SSL certificate
+heart uninstall        # complete uninstall
+```
+
+### Manual deployment
 
 ```bash
 git clone https://github.com/VAR7IANT/Heart.git

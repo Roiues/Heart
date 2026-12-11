@@ -16,7 +16,23 @@
 文件
 将 index.html、style.css、app.js、heartbeat.js 放在同一个网站根目录。
 
-使用现有 VPS
+一键部署（推荐，适用于 Linux VPS）
+1. 在服务器控制台执行以下一行指令即可完成安装并打开管理面板：
+   bash <(curl -fsSL https://raw.githubusercontent.com/VAR7IANT/Heart/main/install.sh)
+   （如果非 root 用户，可使用：curl -fsSL https://raw.githubusercontent.com/VAR7IANT/Heart/main/install.sh | sudo bash）
+2. 安装完成后，随时在控制台输入 heart 打开交互式面板，支持：
+   - 一键部署 / 更换域名（自动安装配置 Nginx 与免费 Let's Encrypt HTTPS 证书）
+   - 一键拉取更新（自动同步 GitHub 最新页面文件与 heart 管理脚本）
+   - 查看状态与 SSL 证书续签
+   - 完全卸载（清理 Nginx 站点配置、SSL 证书、站点文件、源码目录与 heart 命令）
+3. 也支持命令行快捷操作：
+   heart deploy love.example.com   一键部署指定域名
+   heart update                    拉取最新更新
+   heart status                    查看运行状态
+   heart ssl                       申请或续签 SSL 证书
+   heart uninstall                 完全卸载
+
+手动使用现有 VPS
 1. 将四个文件上传到站点目录，例如 /var/www/heart。
 2. 在 Nginx 或网站面板中新增静态站点，填写域名和上述目录。
 3. 将域名的 A/AAAA 记录指向服务器，按托管方要求配置 DNS。
