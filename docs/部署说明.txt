@@ -20,17 +20,22 @@
 1. 在服务器控制台执行以下一行指令即可完成安装并打开管理面板：
    bash <(curl -fsSL https://raw.githubusercontent.com/VAR7IANT/Heart/main/install.sh)
    （如果非 root 用户，可使用：curl -fsSL https://raw.githubusercontent.com/VAR7IANT/Heart/main/install.sh | sudo bash）
-2. 安装完成后，随时在控制台输入 heart 打开交互式面板，支持：
-   - 一键部署 / 更换域名（自动安装配置 Nginx 与免费 Let's Encrypt HTTPS 证书）
-   - 一键拉取更新（自动同步 GitHub 最新页面文件与 heart 管理脚本）
-   - 查看状态与 SSL 证书续签
-   - 完全卸载（清理 Nginx 站点配置、SSL 证书、站点文件、源码目录与 heart 命令）
+2. 安装完成后，随时在控制台输入 heart 打开交互式面板，支持多域名多分支部署：
+   - 新增 / 部署域名（支持同时部署多个域名，每个域名可独立选择不同的 Git 分支，并自动适配 Nginx / Caddy / Apache2 / 独立端口 / 静态目录共存）
+   - 切换域名分支（随时给指定域名切换为其他分支，不影响同机其他域名与 SSL 证书）
+   - 一键拉取更新（各域名自动拉取各自绑定分支的最新代码，并同步更新 heart 管理脚本）
+   - 查看状态、申请/续签 SSL 证书、移除单个域名站点
+   - 完全卸载（清理所有 Heart 站点配置、SSL 证书、站点文件、源码目录与 heart 命令，不影响非 Heart 网站）
 3. 也支持命令行快捷操作：
-   heart deploy love.example.com   一键部署指定域名
-   heart update                    拉取最新更新
-   heart status                    查看运行状态
-   heart ssl                       申请或续签 SSL 证书
-   heart uninstall                 完全卸载
+   heart deploy love.example.com -b main   部署域名并指定分支
+   heart switch love.example.com <分支>    为已部署域名切换分支
+   heart branches                          查看远程可用分支及各域名部署情况
+   heart list                              查看所有已部署域名与分支
+   heart status [域名]                     查看运行状态
+   heart update [域名 | --all]             按各域名对应分支拉取更新
+   heart ssl [域名]                        申请或续签 SSL 证书
+   heart remove [域名]                     移除单个域名站点
+   heart uninstall                         完全卸载 Heart
 
 手动使用现有 VPS
 1. 将四个文件上传到站点目录，例如 /var/www/heart。

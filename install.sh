@@ -111,18 +111,14 @@ init_config_if_missing() {
     mkdir -p "$HEART_CONFIG_DIR"
     chmod 755 "$HEART_CONFIG_DIR"
     cat > "$HEART_CONFIG_FILE" <<EOF
-# Heart 自动生成的配置文件
+# Heart 全局配置文件
 CFG_REPO_URL="${HEART_REPO_URL}"
-CFG_BRANCH="${HEART_BRANCH}"
+CFG_CLI_BRANCH="${HEART_BRANCH}"
 CFG_REPO_DIR="${HEART_REPO_DIR}"
 CFG_WEB_DIR="${HEART_WEB_DIR}"
-CFG_DOMAIN=""
-CFG_HTTPS="no"
-CFG_NGINX_CONF=""
-CFG_NGINX_LINK=""
 CFG_INSTALLED_NGINX="no"
 CFG_INSTALLED_CERTBOT="no"
-CFG_CERT_MANAGED="no"
+CFG_MIGRATED_MULTISITE="yes"
 EOF
     chmod 644 "$HEART_CONFIG_FILE"
 }
@@ -141,6 +137,38 @@ main() {
                     exit 1
                 fi
                 domain="$2"
+                shift 2
+                ;;
+            -b|--branch)
+                if [[ $# -lt 2 ]]; then
+                    err "参数 $1 需要提供分支名"
+                    exit 1
+                fi
+                deploy_extra_args+=("--branch" "$2")
+                shift 2
+                ;;
+            --mode)
+                if [[ $# -lt 2 ]]; then
+                    err "参数 $1 需要指定部署模式"
+                    exit 1
+                fi
+                deploy_extra_args+=("--mode" "$2")
+                shift 2
+                ;;
+            --port)
+                if [[ $# -lt 2 ]]; then
+                    err "参数 $1 需要提供端口号"
+                    exit 1
+                fi
+                deploy_extra_args+=("--port" "$2")
+                shift 2
+                ;;
+            --bind)
+                if [[ $# -lt 2 ]]; then
+                    err "参数 $1 需要提供监听地址"
+                    exit 1
+                fi
+                deploy_extra_args+=("--bind" "$2")
                 shift 2
                 ;;
             --no-https|--http-only)
@@ -168,6 +196,10 @@ Heart 一键安装脚本 (https://github.com/VAR7IANT/Heart)
 
 选项:
   -d, --domain <域名>   安装完成后直接一键部署指定域名
+  -b, --branch <分支>   配合 --domain 使用，指定要部署的 Git 分支
+  --mode <模式>         配合 --domain 使用 (nginx/caddy/apache/standalone/static)
+  --port <端口>         配合 --domain 使用，独立端口模式监听端口
+  --bind <地址>         配合 --domain 使用，独立端口监听地址
   --no-https            配合 --domain 使用，仅配置 HTTP
   -y, --yes             配合 --domain 使用，非交互确认
   --no-menu             安装完成后不自动打开交互面板
@@ -205,7 +237,7 @@ EOF
         git clone --depth=1 --branch "$HEART_BRANCH" "$HEART_REPO_URL" "$HEART_REPO_DIR"
     fi
 
-    # 2. 同步静态页面文件
+    # 2. 同步默认站点静态页面文件
     mkdir -p "$HEART_WEB_DIR"
     chmod 755 "$HEART_WEB_DIR"
     local f
@@ -233,15 +265,21 @@ EOF
     echo
     ok "Heart 安装完成！以后随时在终端输入 ${C_BOLD}${C_CYAN}heart${C_RESET} 即可打开管理面板。"
     echo "  常用命令："
-    echo "    heart                打开交互式管理面板"
-    echo "    heart deploy <域名>  一键部署 / 更换域名 (Nginx + 自动 HTTPS)"
-    echo "    heart update         拉取 GitHub 最新更新"
-    echo "    heart uninstall      完全卸载 Heart"
+    echo "    heart                              打开交互式管理面板"
+    echo "    heart deploy <域名> -b <分支>      部署域名并自选分支（支持多域名共存）"
+    echo "    heart switch <域名> <分支>         切换已部署域名的分支"
+    echo "    heart update                       拉取各域名对应分支的最新更新"
+    echo "    heart remove <域名>                移除单个域名站点"
+    echo "    heart uninstall                    完全卸载 Heart"
     echo
 
     # 5. 根据参数执行直接部署或打开管理面板
     if [[ -n "$domain" ]]; then
-        exec "$HEART_BIN_PATH" deploy "$domain" "${deploy_extra_args[@]}"
+        if [[ ${#deploy_extra_args[@]} -gt 0 ]]; then
+            exec "$HEART_BIN_PATH" deploy "$domain" "${deploy_extra_args[@]}"
+        else
+            exec "$HEART_BIN_PATH" deploy "$domain"
+        fi
     elif [[ "$no_menu" != "yes" ]] && has_tty; then
         exec "$HEART_BIN_PATH"
     fi

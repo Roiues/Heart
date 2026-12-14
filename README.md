@@ -83,21 +83,25 @@ It's a static site with no build step and no dependencies, and it works offline.
 bash <(curl -fsSL https://raw.githubusercontent.com/VAR7IANT/Heart/main/install.sh)
 ```
 
-Or deploy a domain directly in one command:
+Or deploy a domain and specific branch directly in one command:
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/VAR7IANT/Heart/main/install.sh) --domain love.example.com
+bash <(curl -fsSL https://raw.githubusercontent.com/VAR7IANT/Heart/main/install.sh) --domain love.example.com --branch main
 ```
 
-Once installed, type `heart` in the terminal to open the management panel (one-click domain + HTTPS via Nginx & Certbot, pull updates, check status, or complete uninstall), or run subcommands directly:
+Once installed, type `heart` in the terminal to open the interactive management panel (supports multiple domains on the same server, choosing a different Git branch per domain, switching branches, auto-adapting to Nginx/Caddy/Apache2 or standalone custom ports, pulling updates per branch, removing individual sites, or complete uninstall), or run subcommands directly:
 
 ```bash
-heart                  # interactive menu
-heart deploy <domain>  # bind/switch domain (Nginx + auto HTTPS)
-heart update           # pull latest updates and sync files & CLI
-heart status           # show version, domain, Nginx and SSL status
-heart ssl              # issue or renew SSL certificate
-heart uninstall        # complete uninstall
+heart                                  # interactive menu
+heart deploy <domain> [-b <branch>]    # deploy a domain with chosen branch & auto coexistence
+heart switch [domain] [branch]         # switch a deployed domain to another branch
+heart branches                         # list remote branches and deployed domains
+heart list                             # list all deployed domains and their branches
+heart status [domain]                  # show detailed status for all or one domain
+heart update [domain | --all]          # pull updates per domain's bound branch and update CLI
+heart ssl [domain]                     # issue or renew SSL certificate for a domain
+heart remove [domain]                  # remove a single deployed domain
+heart uninstall                        # complete uninstall
 ```
 
 ### Manual deployment
