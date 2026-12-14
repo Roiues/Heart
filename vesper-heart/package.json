@@ -1,0 +1,24 @@
+{
+  "name": "vesper-heart",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Vesper - a living heart woven from embers and light. An immersive WebGL artwork.",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host",
+    "typecheck": "tsc --noEmit",
+    "validate": "node scripts/validate.mjs",
+    "perf": "node scripts/perf.mjs"
+  },
+  "dependencies": {
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.187.0",
+    "playwright-core": "1.66.0",
+    "typescript": "5.9.3",
+    "vite": "8.4.3"
+  }
+}

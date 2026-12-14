@@ -1,0 +1,87 @@
+html,
+body {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: #030106;
+  overscroll-behavior: none;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#stage {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #030106;
+  isolation: isolate;
+}
+
+#canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  outline: none;
+  touch-action: none;
+  -webkit-user-drag: none;
+}
+
+@supports (height: 100dvh) {
+  html,
+  body,
+  #stage {
+    height: 100dvh;
+  }
+}
+
+.fallback {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 42vmin;
+  height: 42vmin;
+  margin: -21vmin 0 0 -21vmin;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffd9b0 0%, #ff4f86 16%, #8c1238 42%, transparent 72%);
+  filter: blur(10px);
+  animation: fallback-beat 1.12s ease-in-out infinite;
+}
+
+@keyframes fallback-beat {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.72;
+  }
+  8% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+  22% {
+    transform: scale(1.01);
+    opacity: 0.8;
+  }
+  32% {
+    transform: scale(1.03);
+    opacity: 0.92;
+  }
+  56% {
+    transform: scale(1);
+    opacity: 0.74;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fallback {
+    animation: none;
+  }
+}
