@@ -1,21 +1,306 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-CN">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#030102">
-<meta name="color-scheme" content="dark">
-<meta name="description" content="一颗由数万粒子构成、随真实双拍心跳律动的立体深红爱心。">
-<title>心动 · Heart</title>
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23050103'/%3E%3Cpath d='M16 26S4.5 18.6 5.6 11.2C6.6 5 13.4 4.6 16 9.4 18.6 4.6 25.4 5 26.4 11.2 27.5 18.6 16 26 16 26Z' fill='%23b0102a'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="style.css">
-</head>
-<body>
-<canvas id="heart" role="img" aria-label="一颗由粒子构成、随心跳律动的深红色立体爱心。点击开启心跳声，按 M 静音。"></canvas>
-<div class="fallback" aria-hidden="true">
-  <svg class="fallback-heart" viewBox="0 0 32 32"><path d="M16 27S3.6 19.2 4.8 11.1C5.9 4.4 13.2 3.9 16 9.1 18.8 3.9 26.1 4.4 27.2 11.1 28.4 19.2 16 27 16 27Z"/></svg>
-</div>
-<script src="heartbeat.js"></script>
-<script src="app.js"></script>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#070310" />
+    <link rel="icon" href="data:," />
+    <title>余潮 · Afterglow</title>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        -webkit-tap-highlight-color: transparent;
+      }
+      html,
+      body,
+      canvas {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        overscroll-behavior: none;
+        touch-action: none;
+        background: #070310;
+      }
+      canvas {
+        display: block;
+        position: fixed;
+        inset: 0;
+        height: 100dvh;
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-touch-callout: none;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas role="img" aria-label="余潮，随心跳起伏的玫瑰色粒子爱心。轻触可开启心音。"></canvas>
+    <script>(()=>{var le=Object.defineProperty;var he=(t,e,r)=>e in t?le(t,e,{enumerable:!0,configurable:!0,writable:!0,value:r}):t[e]=r;var _=(t,e,r)=>he(t,typeof e!="symbol"?e+"":e,r);function ie(t,e){let r=t.sampleRate,i=t.createBuffer(1,Math.ceil(r*.32),r),u=i.getChannelData(0),o=0,h=0,f=e?144:71;for(let R=0;R<u.length;R++){let I=R/r,s=I*(e?1.29:1);f=f*16807%2147483647,h+=(f/1073741824-1-h)*(1-Math.exp(-1100/r)),o+=(h-o)*(1-Math.exp(-380/r));let v=(M,B,X)=>{let A=Math.max(0,s-X),Y=M*A+1.1*(1-Math.exp(-24*A));return Math.sin(2*Math.PI*Y)*(1-Math.exp(-250*A))*Math.exp(-B*A)};u[R]=(e?.26:.38)*(v(46,21,0)+.46*v(72,30,.019)+.21*v(107,37,.008)+3.6*(h-o)*(1-Math.exp(-180*s))*Math.exp(-20*s))*Math.min(1,(.32-I)*80)}return i}var me=.266,q=class{constructor(){_(this,"time",0);_(this,"last",-.78);_(this,"next",.31);_(this,"interval",1.09);_(this,"sources",new Set)}enable(){let e=window.AudioContext||window.webkitAudioContext;if(!(!e||document.hidden)&&this.ctx?.state!=="running")try{this.ctx??(this.ctx=new e({latencyHint:"interactive"}));let r=this.ctx;this.buffers||(this.buffers=[ie(r,!1),ie(r,!0)],this.master=r.createGain(),this.master.gain.value=.62,this.master.connect(r.destination)),r.state!=="running"&&r.resume().catch(()=>{})}catch{}}lock(){for(let e of this.sources)e.stop();this.sources.clear(),this.origin=this.ctx.currentTime-this.time,this.queued=-1/0,this.queue(this.last)}queue(e){e<=this.queued||(this.queued=e,this.buffers.forEach((r,i)=>{let u=this.origin+e+i*me;if(u<this.ctx.currentTime)return;let o=this.ctx.createBufferSource();o.buffer=r,o.connect(this.master),o.start(u),this.sources.add(o),o.onended=()=>this.sources.delete(o)}))}advance(e){let r=this.ctx?.state==="running"&&this.buffers;for(r&&this.origin==null&&this.lock(),r?this.time=this.ctx.currentTime-this.origin:(this.origin=null,this.time+=e);this.time>=this.next;)this.last=this.next,this.interval=1.034+.042*Math.sin(this.last*1.25)+.015*Math.sin(this.last*3.4),this.next=this.last+this.interval;r&&this.next-this.time<.36&&this.queue(this.next)}pause(){this.origin=null,this.ctx?.state==="running"&&this.ctx.suspend().catch(()=>{})}};var oe=`#version 300 es
+precision highp float;
+layout(location = 0) in vec4 seed;
+layout(location = 1) in vec4 rnd;
+uniform vec2 viewport, gaze, touch;
+uniform float unit, time, pulse, period, hit, motion, exposure;
+uniform int field;
+out vec3 tint;
+out float kind;
+out float blur;
+const float tau = 6.2831853;
+float bell(float x) {
+  return exp(-x * x);
+}
+float wave(float x) {
+  return sin(tau * x);
+}
+vec2 cubic(vec2 a, vec2 b, vec2 c, vec2 d, float t) {
+  float u = 1.0 - t;
+  return u * u * (u * a + 3.0 * t * b) + t * t * (3.0 * u * c + t * d);
+}
+// Each sheet follows a continuous arch. Its two ends cross the midline
+// so that the two currents actually weave through one another.
+vec2 arch(float t, float s) {
+  vec2 a = vec2(-0.105 + 0.03 * s, 0.311 - 0.39 * s);
+  vec2 b = vec2(0.477 - 0.17 * s, 0.835 - 0.57 * s);
+  vec2 c = vec2(0.956 - 0.52 * s, 0.368 - 0.28 * s);
+  vec2 d = vec2(-0.075 - 0.23 * s, -0.934 + 0.54 * s);
+  if (t < 0.27) return cubic(a, a + vec2(0.207, 0.235), b - vec2(0.244, 0.0), b, t / 0.27);
+  if (t < 0.54)
+    return cubic(
+      b,
+      b + vec2(0.274 - 0.13 * s, 0),
+      c + vec2(0, 0.287 - 0.18 * s),
+      c,
+      (t - 0.27) / 0.27
+    );
+  return cubic(
+    c,
+    c - vec2(0, 0.515 - 0.19 * s),
+    d + vec2(0.281, 0.342 - 0.12 * s),
+    d,
+    (t - 0.54) / 0.46
+  );
+}
+// Slight pre-tension, a fast pressure front, a notch and a softer echo.
+float beat(float delay) {
+  float x = pulse - delay;
+  float pre = min(abs(x + 0.061), abs(x - period + 0.061));
+  return -0.24 * bell(pre / 0.041) +
+  bell((x - 0.06) / 0.065) -
+  0.135 * bell((x - 0.176) / 0.058) +
+  0.52 * bell((x - 0.323) / 0.079) +
+  0.12 * bell((x - 0.43) / 0.18);
+}
+void main() {
+  float clock = time * motion;
+  float born = smoothstep(0.0, 0.66, time);
+  float primary = beat(0.0);
+  float sparkle = 0.79 + 0.21 * sin(clock * (1.6 + 3.5 * rnd.y) + tau * rnd.x);
+  float px = clamp(unit / 360.0, 0.67, 2.72);
+  kind = 0.0;
+  blur = 0.0;
+  if (field == 1) {
+    // Separate focal planes for sharp dust and rare defocused embers.
+    float z = rnd.y;
+    vec2 p = (seed.xy - 0.5) * 1.22;
+    p += 0.025 * vec2(sin(clock * 0.18 + 96.0 * seed.y), cos(clock * 0.12 + 44.0 * seed.x));
+    p += gaze * (0.005 + z * 0.022);
+    p *= 1.0 + primary * 0.009 * z * motion;
+    float bokeh = smoothstep(0.96, 1.0, z);
+    float bright = pow(seed.w, 4.0);
+    gl_PointSize = max(1.4, (1.95 + bright * 5.7 + bokeh * 19.0) * px);
+    gl_Position = vec4(2.0 * p, 0.0, 1.0);
+    tint =
+      mix(vec3(0.54, 0.4, 0.88), vec3(1.0, 0.198, 0.31), rnd.x) *
+      (0.048 + 0.45 * bright) *
+      sparkle *
+      born *
+      (1.0 - bokeh * 0.87);
+    blur = bokeh;
+    return;
+  }
+  bool thread = field == 2;
+  float side = seed.x < 0.5 ? -1.0 : 1.0;
+  bool inner = fract(seed.x * 2.0) < 0.206;
+  bool veil = fract(seed.x * 2.0) > 0.944;
+  float band = seed.y;
+  float u = thread
+    ? float(gl_VertexID) / 191.0
+    : fract(seed.z + clock * (0.025 + 0.037 * rnd.z) * side);
+  float edge = smoothstep(0.0, 0.113, u) * (1.0 - smoothstep(0.886, 1.0, u));
+  float hair = thread ? 0.0 : rnd.w - 0.5;
+  float flow = clock * 0.39 + side * 1.06;
+  float ribbon = band * band;
+  float fold = sin(12.0 * u + band * 9.0 - flow) + 0.58 * sin(18.0 * band - 7.0 * u + flow * 0.57);
+  float s = 0.93 * ribbon + (0.045 + 0.099 * band) * fold;
+  float fluff = thread ? 0.0 : pow(rnd.x, 6.0);
+  float outsider = thread ? 0.0 : smoothstep(0.859, 1.0, seed.w);
+  float life = wave(0.053 * clock + rnd.z) * 0.5 + 0.5;
+  float escape = outsider * (0.062 + 0.71 * life * life);
+  s += hair * (0.033 + 0.37 * fluff) - escape;
+  vec2 p = arch(u, s);
+  p.x *= side;
+  if (inner) {
+    // Two faint currents turn through the cavity between the lobes.
+    float a = (u - 0.5) * 3.14159;
+    float k = sin(a);
+    float h = 0.12 + 0.24 * band + 0.08 * fold;
+    p = vec2(0.74 * k, side * (h * sin(2.0 * a) + 0.17 * k));
+    p.y += 0.13 * sin(band * 12.0 + 4.0 * u + flow * 0.66) + 0.085 * hair;
+    p.x += 0.066 * fold;
+    edge *= sin(3.14159 * u) * 0.61;
+  }
+  if (veil) {
+    p = arch(u, -0.095 - 0.16 * band + 0.11 * sin(7.0 * u + band * 3.0 + flow));
+    p.x *= side;
+    edge *= 0.25;
+  }
+  float z = 0.31 * sin(band * 6.5 + 4.0 * u + flow * 0.5) + 0.12 * fold + hair * 0.37;
+  float dust = 0.008 + 0.078 * fluff + 0.39 * escape;
+  p +=
+    dust *
+    vec2(sin(91.0 * rnd.y + clock * 0.52), cos(37.0 * rnd.z + clock * 0.39)) *
+    (thread
+      ? 0.0
+      : 1.0);
+  p +=
+    vec2(0.031 * sin(u * 13.0 + flow + side), 0.018 * cos(14.0 * u + band * 6.0 - flow)) *
+    sin(3.14159 * u);
+  if (inner) z *= 0.52;
+  float arrival = length(p) * 0.071 + 0.021 * (1.0 - z);
+  float pressure = beat(arrival);
+  float breathing = sin(clock * 1.25);
+  p *= 1.0 + 0.015 * breathing + motion * (pressure * (0.053 + 0.012 * z) + 0.015 * primary);
+  p.y += 0.012 * breathing + 0.022 * motion * pressure * (0.5 - u);
+  float yaw = 0.092 * sin(clock * 0.39) + 0.154 * gaze.x;
+  p.x = p.x * cos(yaw) + z * sin(yaw);
+  p.y += z * (0.048 * sin(clock * 0.46) + gaze.y * 0.111);
+  p *= 1.0 + z * 0.086;
+  p.y += 0.012;
+  // A first small ember pulls in loose filaments from the dark.
+  float start = 0.15 + 0.67 * band + 0.42 * rnd.y;
+  float assemble = smoothstep(start, start + 1.44, time);
+  float angle = tau * seed.z + 2.4 * (1.0 - assemble) * side + 2.1 * rnd.z;
+  vec2 inlet = vec2(cos(angle), sin(angle)) * (0.38 + 1.51 * seed.w);
+  if (!thread) {
+    vec2 startPos = mix(inlet, vec2(0), pow(rnd.w, 2.0));
+    p = mix(startPos, p, assemble);
+  }
+  vec2 diff = p - touch;
+  float dist = length(diff);
+  p += motion * hit * exp(-dist * dist * 7.0) * (diff * 0.19 + vec2(-diff.y, diff.x) * 0.25);
+  gl_Position = vec4(p * 2.0 * unit / viewport, 0.0, 1.0);
+  // Coral faces turn to garnet and iris in shadow.
+  float warm = 0.5 + 0.5 * sin(7.0 * u + side * 1.52 + band * 4.0 - 0.32 * clock);
+  vec3 color = mix(vec3(0.5, 0.064, 0.62), vec3(1.0, 0.16, 0.057), warm);
+  color = mix(color, vec3(1.0, 0.063, 0.21), 0.33);
+  float light = 0.56 + 0.39 * sin(u * 15.0 - band * 5.0 + side * 0.83 + clock * 0.55) + 0.26 * z;
+  float flash = bell((pulse - 0.074 - 0.38 * u) / 0.083);
+  float glow = 0.68 + 0.15 * primary + 0.27 * pressure + 0.29 * flash;
+  if (thread) {
+    kind = -1.0;
+    tint =
+      color *
+      (veil
+        ? 0.29
+        : 0.027 + 0.087 * rnd.x) *
+      edge *
+      glow *
+      smoothstep(0.86, 1.0, assemble) *
+      exposure;
+    gl_PointSize = 1.0;
+    return;
+  }
+  float gem = pow(rnd.y, 12.0);
+  float star = smoothstep(0.993, 1.0, rnd.y);
+  float jewel = smoothstep(0.99923, 1.0, rnd.y) * (0.62 + 0.38 * sparkle);
+  float hot = smoothstep(0.53, 1.21, light + gem * 0.71);
+  color = mix(color, vec3(1.0, 0.61 + 0.19 * warm, 0.56 + 0.19 * (1.0 - warm)), 0.72 * hot);
+  color = mix(color, vec3(1.0, 0.784, 0.64), 0.81 * jewel);
+  float bright = (0.14 + 0.51 * light + 0.97 * gem) * (0.66 + 0.72 * seed.w);
+  bright *= 1.0 - 0.65 * band * band;
+  bright *= 1.0 - 0.57 * outsider * life;
+  tint = color * bright * glow * edge * exposure * sparkle * born * mix(0.13, 1.0, assemble);
+  float radius = 1.55 + 1.78 * seed.w + gem * 3.1 + z * 0.89;
+  blur = smoothstep(0.39, 0.71, z) * 0.78;
+  kind = star * (1.0 + 0.75 * jewel);
+  tint *= 1.0 + jewel * 1.08;
+  gl_PointSize = max(
+    1.35,
+    radius * px * (1.0 + 0.18 * pressure + 1.45 * blur + 3.0 * star + 2.95 * jewel)
+  );
+  tint *= 1.0 - blur * 0.68;
+}
+`;var ne=`#version 300 es
+precision highp float;
+in vec3 tint;
+in float kind;
+in float blur;
+out vec4 frag;
+void main() {
+  if (kind < 0.0) {
+    frag = vec4(tint, 1.0);
+    return;
+  }
+  vec2 d = abs(gl_PointCoord * 2.0 - 1.0);
+  float rr = dot(d, d);
+  float r = rr * (1.0 + kind * 12.0);
+  float core = exp(-5.4 * r) + 0.155 * exp(-1.55 * r);
+  if (kind > 0.0) core += kind * 0.33 * exp(-32.0 * min(d.x, d.y) - 3.0 * length(d));
+  core = mix(core, 1.0 - smoothstep(0.0, 1.0, rr), blur);
+  frag = vec4(tint * core * (1.0 - smoothstep(0.74, 1.0, rr)), 1.0);
+}
+`;var ae=`#version 300 es
+precision highp float;
+in vec2 uv;
+out vec4 frag;
+uniform sampler2D fine, haze;
+uniform vec2 pixel;
+uniform float unit, time, energy, motion;
+uniform int pass;
+vec3 taps(sampler2D src, vec2 d) {
+  return 0.25 *
+  (texture(src, uv + d).rgb +
+    texture(src, uv - d).rgb +
+    texture(src, uv + vec2(d.x, -d.y)).rgb +
+    texture(src, uv + vec2(-d.x, d.y)).rgb);
+}
+void main() {
+  if (pass == 0) {
+    frag = vec4(0.45 * texture(fine, uv).rgb + 0.55 * taps(fine, pixel * 0.9), 1.0);
+    return;
+  }
+  if (pass == 1) {
+    frag = vec4(taps(fine, pixel * 0.68) * 0.94, 1.0);
+    return;
+  }
+  vec2 p = (uv - 0.5) / pixel / unit;
+  float t = time * motion;
+  float first = 1.0 - smoothstep(0.32, 2.42, time);
+  float r = length(p);
+  float cloud = exp(-1.52 * dot(p, p));
+  float dust = sin(2.9 * p.x - 2.6 * p.y + t * 0.105 + sin(p.y * 5.0 + t * 0.11));
+  vec3 sky =
+    vec3(0.019, 0.009, 0.044) +
+    vec3(0.134, 0.004, 0.075) * cloud +
+    mix(vec3(0.024, 0.005, 0.066), vec3(0.091, 0.005, 0.036), 0.5 + 0.5 * dust) * exp(-r * 0.83);
+  float aura = first * (0.39 + energy * 0.9) + 0.139 + energy * 0.186;
+  vec3 spark = vec3(1.0, 0.084, 0.176) * aura * exp(-r * 5.0);
+  spark += first * vec3(1.0, 0.51, 0.39) * (1.6 + energy * 2.0) * exp(-r * 35.0);
+  vec3 points = texture(fine, uv).rgb;
+  vec3 glow = texture(haze, uv).rgb;
+  vec3 light = points * 1.36 + glow * vec3(1.15, 0.72, 0.89) + spark;
+  vec3 rgb = sky + 1.0 - exp(-light);
+  rgb += 0.19 * points * points;
+  rgb *= smoothstep(0.0, 0.35, time) * (1.0 - 0.55 * dot(uv - 0.5, uv - 0.5));
+  float grain = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  frag = vec4(rgb + (grain - 0.5) * 0.009, 1.0);
+}
+`;var be=`#version 300 es
+out vec2 uv;
+void main(){
+  uv=vec2(gl_VertexID==1?2.:0.,gl_VertexID==2?2.:0.);
+  gl_Position=vec4(uv*2.-1.,0.,1.);
+}`;function se(t,e,r){let i=t.createProgram();for(let[o,h]of[[t.VERTEX_SHADER,e],[t.FRAGMENT_SHADER,r]]){let f=t.createShader(o);if(t.shaderSource(f,h),t.compileShader(f),!t.getShaderParameter(f,t.COMPILE_STATUS))throw Error(t.getShaderInfoLog(f));t.attachShader(i,f),t.deleteShader(f)}if(t.linkProgram(i),!t.getProgramParameter(i,t.LINK_STATUS))throw Error(t.getProgramInfoLog(i));let u={};for(let o=0;o<t.getProgramParameter(i,t.ACTIVE_UNIFORMS);o++){let{name:h}=t.getActiveUniform(i,o);u[h]=t.getUniformLocation(i,h)}return{id:i,u}}var S=[[94e3,1950,2,6,34e5],[68e3,1500,1.65,5,235e4],[47e3,1100,1.48,5,162e4],[31e3,780,1.2,4,104e4],[19500,520,1,4,68e4],[12e3,380,.86,3,44e4]];function J(t,e){let r=se(e,oe,ne),i=se(e,be,ae),u=new Float32Array(S[0][0]*8),o=6788;for(let d=0;d<u.length;d++)o=o*16807%2147483647,u[d]=o/2147483647;let h=e.createBuffer();e.bindBuffer(e.ARRAY_BUFFER,h),e.bufferData(e.ARRAY_BUFFER,u,e.STATIC_DRAW);function f(d){let x=e.createVertexArray();e.bindVertexArray(x);for(let m=0;m<2;m++)e.enableVertexAttribArray(m),e.vertexAttribPointer(m,4,e.FLOAT,!1,32,m*16),e.vertexAttribDivisor(m,d);return x}let R=f(0),I=f(1);e.bindVertexArray(null),e.disable(e.DEPTH_TEST),e.disable(e.DITHER),e.blendFunc(e.ONE,e.ONE);let s=[],v,M,B,X;function A(d,x,m){let[K,N,b,k,C]=S[m],L=Math.min(devicePixelRatio,b,Math.sqrt(C/(d*x)));t.width=Math.max(1,Math.round(d*L)),t.height=Math.max(1,Math.round(x*L));let n=e.drawingBufferWidth,l=e.drawingBufferHeight;v=Math.min(n*(d<x?.417:.397),l*.401),M=Math.round(K*(d<x?.74:1)),B=Math.min(N,Math.round(n*l/575)+210),X=Math.min(3.25,Math.pow(69500/M,.79))*Math.min(1,v/244);for(let{texture:p,fbo:w}of s)e.deleteTexture(p),e.deleteFramebuffer(w);s=[];for(let p=0;p<=k;p++){let w=Math.max(1,n>>p),a=Math.max(1,l>>p),T=e.createTexture(),O=e.createFramebuffer();e.bindTexture(e.TEXTURE_2D,T),e.texStorage2D(e.TEXTURE_2D,1,e.RGBA8,w,a);for(let de of[e.TEXTURE_WRAP_S,e.TEXTURE_WRAP_T])e.texParameteri(e.TEXTURE_2D,de,e.CLAMP_TO_EDGE);if(e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MIN_FILTER,e.LINEAR),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MAG_FILTER,e.LINEAR),e.bindFramebuffer(e.FRAMEBUFFER,O),e.framebufferTexture2D(e.FRAMEBUFFER,e.COLOR_ATTACHMENT0,e.TEXTURE_2D,T,0),e.checkFramebufferStatus(e.FRAMEBUFFER)!==e.FRAMEBUFFER_COMPLETE)throw Error("Bloom target unavailable");s.push({x:w,y:a,texture:T,fbo:O})}return v/L}function Y(d,x,m,K,N){let b=s[0],{time:k,last:C,interval:L}=d,n=r.u;e.bindFramebuffer(e.FRAMEBUFFER,b.fbo),e.viewport(0,0,b.x,b.y),e.clear(e.COLOR_BUFFER_BIT),e.enable(e.BLEND),e.useProgram(r.id),e.uniform2f(n.viewport,b.x,b.y),e.uniform2fv(n.gaze,x),e.uniform2fv(n.touch,m),e.uniform1f(n.unit,v),e.uniform1f(n.time,k),e.uniform1f(n.pulse,k-C),e.uniform1f(n.period,L),e.uniform1f(n.motion,N),e.uniform1f(n.hit,K),e.uniform1f(n.exposure,X),e.bindVertexArray(R),e.uniform1i(n.field,1),e.drawArrays(e.POINTS,0,B),e.uniform1i(n.field,0),e.drawArrays(e.POINTS,0,M),e.bindVertexArray(I),e.uniform1i(n.field,2),e.drawArraysInstanced(e.LINE_STRIP,0,192,Math.min(178,Math.floor(M/310))),e.bindVertexArray(null),e.disable(e.BLEND),e.useProgram(i.id);let l=i.u;e.uniform1i(l.fine,0),e.uniform1i(l.haze,1),e.activeTexture(e.TEXTURE1),e.bindTexture(e.TEXTURE_2D,null),e.activeTexture(e.TEXTURE0);function p(a,T,O){e.bindFramebuffer(e.FRAMEBUFFER,T.fbo),e.viewport(0,0,T.x,T.y),e.bindTexture(e.TEXTURE_2D,a.texture),e.uniform2f(l.pixel,1/a.x,1/a.y),e.uniform1i(l.pass,O),e.drawArrays(e.TRIANGLES,0,3)}for(let a=1;a<s.length;a++)p(s[a-1],s[a],0);e.enable(e.BLEND);for(let a=s.length-1;a>1;a--)p(s[a],s[a-1],1);e.disable(e.BLEND),e.activeTexture(e.TEXTURE1),e.bindTexture(e.TEXTURE_2D,s[1].texture),e.activeTexture(e.TEXTURE0),e.uniform1f(l.motion,N),e.uniform1f(l.unit,v),e.uniform1f(l.time,k);let w=k-C;e.uniform1f(l.energy,Math.exp(-(((w-.062)/.084)**2))+.52*Math.exp(-(((w-.33)/.1)**2))),p(b,{...b,fbo:null},2)}return{resize:A,draw:Y}}var c=document.querySelector("canvas"),te=c.getContext("webgl2",{alpha:!1,antialias:!1,depth:!1,stencil:!1,powerPreference:"high-performance"});if(!te)throw Error("WebGL 2 unavailable");var Z=J(c,te),E=new q,Ee=matchMedia("(prefers-reduced-motion: reduce)"),ce=matchMedia("(pointer: coarse)").matches,F=ce?2:0,y=!0,re=!1,G,W,V,$,H,z=0,D=0,g=0,P=[0,0],Q=[0,0],ee=[0,0],U=0;function fe(t){V&&(P[0]=t.clientX/G*2-1,P[1]=1-t.clientY/W*2,ee[0]=P[0]*G/(2*V),ee[1]=P[1]*W/(2*V))}c.addEventListener("pointermove",t=>{fe(t),t.buttons&&(U=Math.max(U,.66))});c.addEventListener("pointerdown",t=>{E.enable(),fe(t),U=1});c.addEventListener("pointerup",()=>E.enable());c.addEventListener("click",()=>E.enable());c.addEventListener("pointerleave",()=>P.fill(0));c.addEventListener("contextmenu",t=>t.preventDefault());window.addEventListener("keydown",()=>E.enable());new ResizeObserver(()=>{y=!0}).observe(c);window.addEventListener("resize",()=>{y=!0});function we(t){if(!z){z=t;return}D++;let e=t-z;if(e<1800)return;let r=1e3*D/e;g=r>57?g+1:0,r<47&&F<S.length-1?(F=Math.min(S.length-1,F+(r<27?2:1)),y=!0):g>=5&&F>(ce?1:0)&&(F--,y=!0),D=z=0}function ue(t){let e=H==null?0:Math.max(0,(t-H)/1e3);H=t,y&&(G=c.clientWidth||innerWidth,W=c.clientHeight||innerHeight,V=Z.resize(G,W,F),y=!1,D=z=g=0),E.advance(e);let r=Ee.matches?.14:1;for(let i=0;i<2;i++)Q[i]+=(r*P[i]-Q[i])*(1-Math.exp(-e*3.6));U*=Math.exp(-e*2.8),Z.draw(E,Q,ee,U,r),we(t),$=requestAnimationFrame(ue)}function j(){if(cancelAnimationFrame($),document.hidden||re){E.pause();return}H=null,D=z=0,E.enable(),$=requestAnimationFrame(ue)}c.addEventListener("webglcontextlost",t=>{t.preventDefault(),re=!0,j()});c.addEventListener("webglcontextrestored",()=>{Z=J(c,te),y=!0,re=!1,j()});document.addEventListener("visibilitychange",j);j();})();
+</script>
+  </body>
 </html>

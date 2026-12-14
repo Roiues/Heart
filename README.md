@@ -1,112 +1,23 @@
-# Heart
+# 余潮 · Afterglow
 
-A cinematic, GPU-driven 3D particle heart with a realistic lub-dub heartbeat.
-It's a static site with no build step and no dependencies, and it works offline.
+**GPT-6.3 Astra** 分支收录的原生 WebGL 2 粒子爱心。两股光流沿心壁相向而行，双拍心音带动光波从心口传向边缘。
 
-## Files
+## 观看
 
-- `index.html`: page shell and a CSS fallback heart
-- `style.css`: full-bleed canvas and the fallback styles
-- `app.js`: WebGL2 renderer (geometry, shaders, bloom, interaction)
-- `heartbeat.js`: heart rhythm and synthesized heartbeat audio
-- `install.sh`: one-line VPS quick installer
-- `heart.sh`: interactive `heart` CLI (domain deploy, HTTPS, update, uninstall)
-- `docs/nginx.conf.example`, `docs/部署说明.txt`: deployment notes
+用支持 WebGL 2 的浏览器打开仓库根目录的 [index.html](./index.html)。它包含全部着色器、样式与合成心音，可以独立下载，离线使用。移动鼠标会改变视差，轻触会拨开附近的粒子，并在自动播放受限时开启心音。
 
-## How it works
+## 开发和测试
 
-- **Geometry**: about 90k particles (42k on phones) are generated once, on and
-  inside Taubin's implicit heart surface. The surface is written in its
-  well-conditioned cube-root form, `g − z·∛(x² + 9/80·y²) = 0`. The classic
-  sextic's gradient vanishes along the equator, and that is what causes the
-  bright horizontal seam in naive renderings. Surface samples are kept by
-  true distance to the surface, so density stays uniform with no knots or
-  seams.
-- **Motion runs on the GPU**: the particle buffer is static. The vertex shader
-  streams surface particles along the skin through a divergence-free flow
-  field and snaps them back onto the surface analytically. It also advects the
-  aura outward, and it applies the heartbeat as a pressure wave that travels
-  from the core to the skin.
-- **Look**: Fresnel rim lighting gives a dark interior and luminous edges.
-  Particles blend additively into a half-float HDR target, so nothing clips or
-  flickers. Sub-pixel points are widened with energy conservation, which stops
-  shimmer. Distant embers get depth-of-field blur. A dual-filter bloom, ACES
-  tone mapping, a vignette and dithering finish the image.
-- **Heartbeat**: a deterministic rhythm (about 62 BPM, with gentle natural
-  variability) drives both the visuals and Web Audio. Each beat is a lub (S1)
-  followed by a softer dub (S2) about 0.3 s later. Sound is synthesized and
-  scheduled ahead on the audio clock, compensated for output latency, so it
-  never drifts.
-- **Effects**: these are separate particle layers drawn as one extra batch.
-  Star-shaped glints flare briefly on the skin, mostly near the edge. Three
-  tilted orbits each carry two comets with bright heads and widening tails,
-  which dim as they pass behind the heart. A rim-lit copy of the surface is
-  thrown outward on every lub and dub as a heart-shaped shockwave. Hot sparks
-  rise off the turning heart and cool as they go. A quarter-resolution
-  anamorphic streak turns the brightest highlights into a faint horizontal
-  lens flare. Faded particles are culled in the vertex shader, so they cost no
-  fill rate.
-- **Atmosphere**: a wide two-armed spiral disc of light turns slowly around
-  the heart, tilted so it sweeps beneath it, and each beat sends a ring of
-  light across it. Soft light rays stream outward from the heart (a jittered,
-  quarter-resolution radial blur). Drifting dust and a few out-of-focus
-  heart-shaped bokeh are placed through the live camera frustum, so they fill
-  the whole screen on portrait phones and wide monitors alike.
-- **Rotation**: the heart turns about its vertical axis at a constant speed,
-  one full revolution every 9 seconds. Its depth is slightly fuller than the
-  classic surface, so the profile still reads as a heart when seen side-on.
-  The dust, disc and bokeh move independently of the heart, so the space
-  around it stays alive while it spins.
-- **Smoothness**: there is no per-frame CPU work proportional to the particle
-  count and no frame skipping. If the frame rate stays below about 45 fps, the
-  renderer first lowers its resolution and then the particle count, and the
-  image keeps the same brightness and density.
+完整项目放在 [afterglow](./afterglow/)。[工程说明](./afterglow/README.md) 记录了渲染、声音和测试方式。开发需要 Node.js 和 npm，浏览器测试需要本机安装 Chrome。
 
-## Interaction
-
-- Tap or click to start the heartbeat sound and send a ripple through the
-  particles.
-- Drag to spin the heart forward or back. The constant rotation carries on
-  from wherever you leave it, and any tilt eases back.
-- On desktop, hovering tilts the heart slightly (without changing its spin
-  speed) and particles part around the cursor.
-- `Space` or `Enter` starts the sound, and `M` mutes it.
-- Rendering pauses in background tabs. With `prefers-reduced-motion`, a still
-  frame is shown. Browsers without WebGL2 get a CSS heart that beats in the
-  same rhythm.
-
-## Deploy on a VPS
-
-### One-line quick install (recommended)
-
-```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/VAR7IANT/Heart/main/install.sh)
+```sh
+cd afterglow
+npm ci
+npm run dev
 ```
 
-Or deploy a domain directly in one command:
+运行 `npm test` 可检查语法、重新构建并执行 Chrome 测试。发布新版本时，在 `afterglow` 中运行 `npm run build`，将生成的 `dist/index.html` 复制到仓库根目录。
 
-```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/VAR7IANT/Heart/main/install.sh) --domain love.example.com
-```
+## 静态部署
 
-Once installed, type `heart` in the terminal to open the management panel (one-click domain + HTTPS via Nginx & Certbot, pull updates, check status, or complete uninstall), or run subcommands directly:
-
-```bash
-heart                  # interactive menu
-heart deploy <domain>  # bind/switch domain (Nginx + auto HTTPS)
-heart update           # pull latest updates and sync files & CLI
-heart status           # show version, domain, Nginx and SSL status
-heart ssl              # issue or renew SSL certificate
-heart uninstall        # complete uninstall
-```
-
-### Manual deployment
-
-```bash
-git clone https://github.com/VAR7IANT/Heart.git
-sudo mkdir -p /var/www/heart
-sudo cp Heart/index.html Heart/style.css Heart/app.js Heart/heartbeat.js /var/www/heart/
-```
-
-Point Nginx at `/var/www/heart` (see `docs/nginx.conf.example`), then bind
-your domain and enable HTTPS.
+本分支只需把根目录的 `index.html` 放到站点根目录。仓库原有的 `app.js`、`heartbeat.js` 和 `style.css` 保留供原部署脚本使用，本版页面不会加载它们。原有安装脚本默认指向 `main`，要使用本分支请注意指定 `HEART_BRANCH=GPT-6.3-Astra`。

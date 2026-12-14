@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#070310" />
+    <link rel="icon" href="data:," />
+    <title>余潮 · Afterglow</title>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        -webkit-tap-highlight-color: transparent;
+      }
+      html,
+      body,
+      canvas {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        overscroll-behavior: none;
+        touch-action: none;
+        background: #070310;
+      }
+      canvas {
+        display: block;
+        position: fixed;
+        inset: 0;
+        height: 100dvh;
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-touch-callout: none;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas role="img" aria-label="余潮，随心跳起伏的玫瑰色粒子爱心。轻触可开启心音。"></canvas>
+    <script src="./app.js"></script>
+  </body>
+</html>
