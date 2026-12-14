@@ -34,11 +34,11 @@ function program(gl, v, f) {
 
 // High to low. Keep the same prefix of a deterministic cloud at every level.
 export const quality = [
-  [94000, 1950, 2, 6, 3400000],
-  [68000, 1500, 1.65, 5, 2350000],
-  [47000, 1100, 1.48, 5, 1620000],
-  [31000, 780, 1.2, 4, 1040000],
-  [19500, 520, 1, 4, 680000],
+  [144000, 1950, 2, 6, 3400000],
+  [96000, 1500, 1.65, 5, 2350000],
+  [64000, 1100, 1.48, 5, 1620000],
+  [40000, 780, 1.2, 4, 1040000],
+  [24000, 520, 1, 4, 680000],
   [12000, 380, 0.86, 3, 440000],
 ]
 
@@ -50,6 +50,20 @@ export function renderer(canvas, gl) {
   for (let i = 0; i < data.length; i++) {
     seed = (seed * 16807) % 2147483647
     data[i] = seed / 2147483647
+  }
+  // Share path, speed and sheet between partners. Scattering and
+  // brightness remain independent so the highlights do not look copied.
+  for (let i = 0; i < data.length; i += 16) {
+    data[i] *= 0.5
+    data[i + 8] = data[i] + 0.5
+    data[i + 9] = data[i + 1]
+    data[i + 10] = data[i + 2]
+    data[i + 14] = data[i + 6]
+    if (data[i + 5] > 0.997 || data[i + 13] > 0.997) data[i + 13] = data[i + 5]
+    if (i % 32 === 0) {
+      data[i] += 0.5
+      data[i + 8] -= 0.5
+    }
   }
   const buffer = gl.createBuffer()
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
@@ -85,7 +99,7 @@ export function renderer(canvas, gl) {
     unit = Math.min(width * (w < h ? 0.417 : 0.397), height * 0.401)
     amount = Math.round(count * (w < h ? 0.74 : 1))
     stars = Math.min(dust, Math.round((width * height) / 575) + 210)
-    gain = Math.min(3.25, Math.pow(69500 / amount, 0.79)) * Math.min(1, unit / 244)
+    gain = Math.min(3.25, Math.pow(75500 / amount, 0.79)) * Math.min(1, unit / 244)
     for (const { texture, fbo } of layers) {
       gl.deleteTexture(texture)
       gl.deleteFramebuffer(fbo)
@@ -138,6 +152,8 @@ export function renderer(canvas, gl) {
     gl.bindVertexArray(lines)
     gl.uniform1i(u.field, 2)
     gl.drawArraysInstanced(gl.LINE_STRIP, 0, 192, Math.min(178, Math.floor(amount / 310)))
+    gl.uniform1i(u.field, 3)
+    gl.drawArraysInstanced(gl.POINTS, 0, 24, Math.min(76, Math.floor(amount / 980)))
     gl.bindVertexArray(null)
     gl.disable(gl.BLEND)
     gl.useProgram(post.id)

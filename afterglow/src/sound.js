@@ -1,31 +1,46 @@
-// Mechanical impact, two damped resonances and a filtered rush of air.
-// Make both sounds once, then schedule them against the audio hardware clock.
+// A soft, broadband tap filtered through short chest resonances. There is
+// no pitched oscillator or frequency sweep. Delay the second contact slightly.
 function valve(ctx, second) {
   const rate = ctx.sampleRate
   const out = ctx.createBuffer(1, Math.ceil(rate * 0.32), rate)
   const samples = out.getChannelData(0)
-  let low = 0,
-    mid = 0,
-    seed = second ? 144 : 71
-  for (let i = 0; i < samples.length; i++) {
-    const t = i / rate,
-      x = t * (second ? 1.29 : 1)
+  let seed = second ? 391 : 71
+  const random = () => {
     seed = (seed * 16807) % 2147483647
-    mid += (seed / 1073741824 - 1 - mid) * (1 - Math.exp(-1100 / rate))
-    low += (mid - low) * (1 - Math.exp(-380 / rate))
-    const mode = (hz, decay, delay) => {
-      const u = Math.max(0, x - delay)
-      const phase = hz * u + 1.1 * (1 - Math.exp(-24 * u))
-      return Math.sin(2 * Math.PI * phase) * (1 - Math.exp(-250 * u)) * Math.exp(-decay * u)
-    }
-    samples[i] =
-      (second ? 0.26 : 0.38) *
-      (mode(46, 21, 0) +
-        0.46 * mode(72, 30, 0.019) +
-        0.21 * mode(107, 37, 0.008) +
-        3.6 * (mid - low) * (1 - Math.exp(-180 * x)) * Math.exp(-20 * x)) *
-      Math.min(1, (0.32 - t) * 80)
+    return seed / 1073741824 - 1
   }
+  const voice = (hz, width) => {
+    const decay = Math.exp((-Math.PI * width) / rate)
+    const k = 2 * decay * Math.cos((2 * Math.PI * hz) / rate)
+    const gain = (1 - decay) * Math.sin((2 * Math.PI * hz) / rate)
+    let a = 0,
+      b = 0
+    return (x) => {
+      const y = gain * x + k * a - decay * decay * b
+      b = a
+      a = y
+      return y
+    }
+  }
+  const body = voice(second ? 64 : 49, second ? 25 : 19)
+  const skin = voice(second ? 96 : 77, 32)
+  const room = voice(second ? 142 : 119, 48)
+  const impulse = (t, duration) => {
+    const u = Math.max(0, t) / duration
+    return u * u * Math.exp(-2 * u)
+  }
+  let peak = 0
+  for (let i = 0; i < samples.length; i++) {
+    const t = i / rate
+    const envelope =
+      impulse(t, second ? 0.012 : 0.019) + 0.66 * impulse(t - (second ? 0.018 : 0.029), 0.012)
+    const contact = random() * envelope
+    const y = body(contact) + 0.53 * skin(contact) + 0.17 * room(contact)
+    samples[i] = y * Math.min(1, (0.32 - t) * 24)
+    peak = Math.max(peak, Math.abs(samples[i]))
+  }
+  const level = (second ? 0.185 : 0.31) / peak
+  for (let i = 0; i < samples.length; i++) samples[i] *= level
   return out
 }
 
@@ -46,7 +61,7 @@ export class Pulse {
       if (!this.buffers) {
         this.buffers = [valve(ctx, false), valve(ctx, true)]
         this.master = ctx.createGain()
-        this.master.gain.value = 0.62
+        this.master.gain.value = 0.53
         this.master.connect(ctx.destination)
       }
       // A blocked resume() may stay pending. Retry synchronously in a gesture.
@@ -70,10 +85,17 @@ export class Pulse {
       if (when < this.ctx.currentTime) return
       const source = this.ctx.createBufferSource()
       source.buffer = buffer
-      source.connect(this.master)
+      // A small respiratory variation keeps successive contacts distinct.
+      const strength = this.ctx.createGain()
+      strength.gain.value = 0.95 + 0.055 * Math.sin(at * 1.25 + i * 0.36)
+      source.connect(strength)
+      strength.connect(this.master)
       source.start(when)
       this.sources.add(source)
-      source.onended = () => this.sources.delete(source)
+      source.onended = () => {
+        strength.disconnect()
+        this.sources.delete(source)
+      }
     })
   }
   advance(dt) {
@@ -86,7 +108,7 @@ export class Pulse {
     }
     while (this.time >= this.next) {
       this.last = this.next
-      this.interval = 1.034 + 0.042 * Math.sin(this.last * 1.25) + 0.015 * Math.sin(this.last * 3.4)
+      this.interval = 1.008 + 0.046 * Math.sin(this.last * 1.25) + 0.015 * Math.sin(this.last * 3.4)
       this.next = this.last + this.interval
     }
     if (sound && this.next - this.time < 0.36) this.queue(this.next)

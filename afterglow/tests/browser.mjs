@@ -181,6 +181,9 @@ async function test(phone) {
     assert.equal(report.audio, 'running')
     assert.ok(report.pairs.length >= 4)
     assert.ok(report.pairs.every((b) => b.peak > 0 && b.peak < 1))
+    const softestMain = Math.min(...report.pairs.filter((b) => !b.second).map((b) => b.peak))
+    const loudestEcho = Math.max(...report.pairs.filter((b) => b.second).map((b) => b.peak))
+    assert.ok(loudestEcho < 0.75 * softestMain)
     const gaps = report.pairs.slice(1).map((p, i) => p.at - report.pairs[i].at)
     assert.ok(gaps.filter((g) => Math.abs(g - 0.266) < 0.0001).length >= 2)
     assert.ok(
