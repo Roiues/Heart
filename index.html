@@ -1,0 +1,1164 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Rose Heart</title>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #040206;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    #scene {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: grab;
+    }
+
+    #scene:active {
+      cursor: grabbing;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+
+  <script>
+  (() => {
+    'use strict';
+
+    const canvas = document.getElementById('scene');
+
+    /* =====================================================================
+     * 1. STATE & HELPERS
+     * ===================================================================== */
+    const state = {
+      rotY: 0.16,
+      rotX: 0.06,
+      targetRotY: 0.16,
+      targetRotX: 0.06,
+      velRotY: 0,
+      velRotX: 0,
+      distance: 5.35,
+      targetDistance: 5.35,
+      isDragging: false,
+      dragMoved: false,
+      lastX: 0,
+      lastY: 0,
+      pointerNDCX: 0,
+      pointerNDCY: 0,
+      pointerActive: 0,
+      pointerWorld: [0, 0, 0],
+      shockPos: [0, 0, 0],
+      shockAge: 99,
+      bloomOpen: false,
+      disperse: 0,
+      disperseVel: 0,
+      pulseBoost: 0,
+      lastClickTime: 0
+    };
+
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    const lerp = (a, b, t) => a + (b - a) * t;
+
+    function mulberry32(seed) {
+      let a = seed >>> 0;
+      return () => {
+        a |= 0;
+        a = (a + 0x6D2B79F5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    /* =====================================================================
+     * 2. VERSION 2 — CLASSIC SCULPTED 3D PARAMETRIC COUTURE HEART
+     *    With arc-length uniform parameterization (eliminating cleft & tip
+     *    clumping / Gothic arch fold) and smooth cushion curvature.
+     * ===================================================================== */
+    function heartContour(t) {
+      const s = Math.sin(t);
+      const x = s * s * s; // 16 sin³(t) / 16
+      const y = (13.0 * Math.cos(t) - 5.0 * Math.cos(2.0 * t) - 2.0 * Math.cos(3.0 * t) - Math.cos(4.0 * t)) / 16.0 + 0.14;
+      return [x, y];
+    }
+
+    // Build cumulative arc-length lookup table for perfectly even particle spacing
+    const ARC_SAMPLES = 1024;
+    const arcT = new Float32Array(ARC_SAMPLES + 1);
+    const arcLen = new Float32Array(ARC_SAMPLES + 1);
+    {
+      let total = 0;
+      let [px, py] = heartContour(0);
+      arcT[0] = 0;
+      arcLen[0] = 0;
+      for (let i = 1; i <= ARC_SAMPLES; i++) {
+        const t = (i / ARC_SAMPLES) * Math.PI * 2;
+        const [cx, cy] = heartContour(t);
+        total += Math.hypot(cx - px, cy - py);
+        arcT[i] = t;
+        arcLen[i] = total;
+        px = cx; py = cy;
+      }
+      for (let i = 0; i <= ARC_SAMPLES; i++) arcLen[i] /= total;
+    }
+
+    function sampleUniformT(u01) {
+      let lo = 0, hi = ARC_SAMPLES;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (arcLen[mid] < u01) lo = mid + 1;
+        else hi = mid;
+      }
+      if (lo === 0) return 0;
+      const l0 = arcLen[lo - 1], l1 = arcLen[lo];
+      const f = (u01 - l0) / Math.max(1e-6, l1 - l0);
+      return arcT[lo - 1] + (arcT[lo] - arcT[lo - 1]) * f;
+    }
+
+    function evalHeartSurface(t, phi, side, outPos, outNrm) {
+      // phi in [0, PI/2]: 0 = dome peak, PI/2 = crisp classic outer silhouette
+      const scale = 1.18;
+      const r = Math.sin(phi);
+      const dome = Math.cos(phi);
+      const [hx, hy] = heartContour(t);
+      // Graceful smooth cushion profile — plumper at upper lobes, slim delicate tip, NO cleft fold!
+      const vNorm = clamp((hy + 1.0) * 0.5, 0.0, 1.0);
+      const thick = 0.48 * (0.44 + 0.56 * Math.pow(vNorm, 0.52));
+
+      outPos[0] = hx * r * scale;
+      outPos[1] = hy * r * scale;
+      outPos[2] = side * thick * dome;
+
+      // Analytical/finite-difference outward normal
+      const dt = 0.004;
+      const dp = 0.004;
+      const rP = Math.sin(Math.min(Math.PI * 0.5, phi + dp));
+      const dP = Math.cos(Math.min(Math.PI * 0.5, phi + dp));
+      const [hxT, hyT] = heartContour(t + dt);
+      const vT = clamp((hyT + 1.0) * 0.5, 0.0, 1.0);
+      const thT = 0.48 * (0.44 + 0.56 * Math.pow(vT, 0.52));
+
+      const tx = (hxT * r * scale) - outPos[0];
+      const ty = (hyT * r * scale) - outPos[1];
+      const tz = (side * thT * dome) - outPos[2];
+
+      const px = (hx * rP * scale) - outPos[0];
+      const py = (hy * rP * scale) - outPos[1];
+      const pz = (side * thick * dP) - outPos[2];
+
+      let nx = (ty * pz - tz * py) * side;
+      let ny = (tz * px - tx * pz) * side;
+      let nz = (tx * py - ty * px) * side;
+      const nl = Math.hypot(nx, ny, nz);
+      if (nl < 1e-6) {
+        outNrm[0] = hx; outNrm[1] = hy; outNrm[2] = side * 0.5;
+      } else {
+        outNrm[0] = nx / nl; outNrm[1] = ny / nl; outNrm[2] = nz / nl;
+      }
+      if (outNrm[0] * outPos[0] + outNrm[1] * outPos[1] + outNrm[2] * outPos[2] < 0) {
+        outNrm[0] = -outNrm[0]; outNrm[1] = -outNrm[1]; outNrm[2] = -outNrm[2];
+      }
+    }
+
+    function buildHeartParticles(isCompact) {
+      const rng = mulberry32(19283746);
+      const q = isCompact ? 0.65 : 1.0;
+
+      const N_SHELL    = Math.round(30000 * q); // Evenly spaced translucent velvet rose surface
+      const N_CONTOUR  = Math.round(13500 * q); // Concentric haute-couture silk heart rings
+      const N_MERIDIAN = Math.round(9500 * q);  // Flowing meridional couture threads
+      const N_RIM      = Math.round(8000 * q);  // Crisp luminous double-hairline silhouette seam
+      const N_SPARKS   = Math.round(1600 * q);  // Delicate pavé diamond 4-point glints
+      const N_MOTES    = Math.round(1100 * q);  // Whisper-graceful rising rose-gold motes
+
+      const total = N_SHELL + N_CONTOUR + N_MERIDIAN + N_RIM + N_SPARKS + N_MOTES;
+      // 13 floats: pos(3), nrm(3), seed(4: rnd, size, phase, cmix), extra(3: layer, style, aux)
+      const stride = 13;
+      const data = new Float32Array(total * stride);
+      let cursor = 0;
+
+      const p = [0, 0, 0];
+      const n = [0, 0, 0];
+
+      function push(px, py, pz, nx, ny, nz, rnd, size, phase, cmix, layer, style, aux) {
+        const o = cursor * stride;
+        data[o] = px; data[o + 1] = py; data[o + 2] = pz;
+        data[o + 3] = nx; data[o + 4] = ny; data[o + 5] = nz;
+        data[o + 6] = rnd; data[o + 7] = size; data[o + 8] = phase; data[o + 9] = cmix;
+        data[o + 10] = layer; data[o + 11] = style; data[o + 12] = aux;
+        cursor++;
+      }
+
+      // Layer 0: Uniform Arc-Length Velvet Surface Dust
+      for (let i = 0; i < N_SHELL; i++) {
+        const t = sampleUniformT(rng());
+        const side = rng() < 0.5 ? 1 : -1;
+        // Outward-gentle area distribution (soft luminous center without hard hotspot)
+        const u = Math.pow(rng(), 0.48);
+        const phi = Math.asin(clamp(0.14 + u * 0.86, 0.0, 1.0));
+        evalHeartSurface(t, phi, side, p, n);
+
+        const j = (rng() - 0.5) * 0.020;
+        const px = p[0] + n[0] * j;
+        const py = p[1] + n[1] * j;
+        const pz = p[2] + n[2] * j;
+
+        const rEdge = Math.sin(phi);
+        const size = 0.85 + Math.pow(rng(), 2.1) * 1.35;
+        const cmix = clamp(rEdge * 0.60 + (py + 1.0) * 0.22 + (rng() - 0.5) * 0.14, 0, 1);
+        push(px, py, pz, n[0], n[1], n[2], rng(), size, rng() * Math.PI * 2, cmix, 0, 0, rEdge);
+      }
+
+      // Layer 1 (aux=0): Concentric Haute-Couture Silk Heart Contours (uniformly spaced!)
+      const ringCount = isCompact ? 14 : 18;
+      for (let i = 0; i < N_CONTOUR; i++) {
+        const k = i % ringCount;
+        const frac = (k + 0.5) / ringCount;
+        const phi = Math.asin(clamp(0.24 + frac * 0.75, 0.0, 1.0));
+        const t = sampleUniformT(rng());
+        const side = (k % 2 === 0) ? 1 : -1;
+        evalHeartSurface(t, phi, side, p, n);
+
+        const size = 0.90 + rng() * 0.85;
+        push(p[0], p[1], p[2], n[0], n[1], n[2], rng(), size, t, frac, 1, 0, 0.0);
+      }
+
+      // Layer 1 (aux=1): Flowing Meridional Silk Threads (skip tiny pinch right at t=0 cleft & t=PI tip)
+      const merCount = isCompact ? 18 : 26;
+      for (let i = 0; i < N_MERIDIAN; i++) {
+        const k = i % merCount;
+        const uArc = (k + 0.5) / merCount;
+        const t = sampleUniformT(uArc);
+        const side = rng() < 0.5 ? 1 : -1;
+        const phi = Math.asin(clamp(0.20 + Math.pow(rng(), 0.65) * 0.80, 0.0, 1.0));
+        evalHeartSurface(t, phi, side, p, n);
+
+        const size = 0.82 + rng() * 0.80;
+        const phase = phi * side + uArc * Math.PI * 2;
+        push(p[0], p[1], p[2], n[0], n[1], n[2], rng(), size, phase, uArc, 1, 0, 1.0);
+      }
+
+      // Layer 2: Crisp Luminous Silhouette Embroidery Seam (even arc-length density!)
+      for (let i = 0; i < N_RIM; i++) {
+        const t = sampleUniformT(rng());
+        const side = rng() < 0.5 ? 1 : -1;
+        const phi = Math.PI * 0.5 - Math.pow(rng(), 2.4) * 0.12;
+        evalHeartSurface(t, phi, side, p, n);
+
+        const size = 0.95 + Math.pow(rng(), 1.8) * 1.15;
+        const j = (rng() - 0.5) * 0.010;
+        push(
+          p[0] + n[0] * j, p[1] + n[1] * j, p[2] + n[2] * j,
+          n[0], n[1], n[2],
+          rng(), size, t, clamp((p[1] + 1.1) * 0.45, 0, 1), 2, 0, rng()
+        );
+      }
+
+      // Layer 3: Exquisite Pavé Diamond Micro-Glints
+      for (let i = 0; i < N_SPARKS; i++) {
+        const t = sampleUniformT(rng());
+        const side = rng() < 0.5 ? 1 : -1;
+        const onRim = rng() < 0.52;
+        const phi = onRim
+          ? Math.PI * 0.5 - rng() * 0.14
+          : Math.asin(clamp(0.28 + Math.pow(rng(), 0.55) * 0.72, 0.0, 1.0));
+        evalHeartSurface(t, phi, side, p, n);
+
+        const size = 2.6 + Math.pow(rng(), 1.8) * 3.0;
+        push(p[0], p[1], p[2], n[0], n[1], n[2], rng(), size, rng() * Math.PI * 2, rng(), 3, 1, onRim ? 1.0 : 0.0);
+      }
+
+      // Layer 4: Whisper-Graceful Rising Rose-Gold Candlelight Motes
+      for (let i = 0; i < N_MOTES; i++) {
+        const t = sampleUniformT(rng());
+        const side = rng() < 0.5 ? 1 : -1;
+        const phi = Math.PI * 0.5 - rng() * 0.30;
+        evalHeartSurface(t, phi, side, p, n);
+
+        const isStar = rng() < 0.28;
+        const size = isStar ? 2.1 + rng() * 1.8 : 0.9 + rng() * 1.25;
+        const speed = 0.06 + rng() * 0.10;
+        push(p[0], p[1], p[2], n[0], n[1], n[2], rng(), size, rng() * Math.PI * 2, rng(), 4, isStar ? 1 : 0, speed);
+      }
+
+      return { data, count: cursor, stride };
+    }
+
+    /* =====================================================================
+     * 3. INTERACTIVE MINI-HEART & SPARK RIPPLES
+     * ===================================================================== */
+    const MAX_DYN = 1000;
+    const DYN_STRIDE = 10; // pos(3), vel(3), life(1), maxLife(1), size(1), style(1)
+    const dynData = new Float32Array(MAX_DYN * DYN_STRIDE);
+    let dynHead = 0;
+    let dynDirty = false;
+
+    function spawnDyn(px, py, pz, vx, vy, vz, life, size, style) {
+      const o = dynHead * DYN_STRIDE;
+      dynData[o] = px; dynData[o + 1] = py; dynData[o + 2] = pz;
+      dynData[o + 3] = vx; dynData[o + 4] = vy; dynData[o + 5] = vz;
+      dynData[o + 6] = life; dynData[o + 7] = life;
+      dynData[o + 8] = size; dynData[o + 9] = style;
+      dynHead = (dynHead + 1) % MAX_DYN;
+      dynDirty = true;
+    }
+
+    function spawnDelicateBurst(bx, by, bz) {
+      const count = 88;
+      for (let i = 0; i < count; i++) {
+        if (i % 2 === 0) {
+          const t = sampleUniformT(i / count);
+          const [hx, hy] = heartContour(t);
+          const sp = 0.85 + Math.random() * 0.25;
+          spawnDyn(bx, by, bz, hx * sp, hy * sp, (Math.random() - 0.5) * 0.26, 1.55 + Math.random() * 0.55, i % 6 === 0 ? 2.8 : 1.5, i % 6 === 0 ? 1 : 0);
+        } else {
+          const u = Math.random() * 2 - 1;
+          const th = Math.random() * Math.PI * 2;
+          const s = Math.sqrt(1 - u * u);
+          const sp = 0.45 + Math.pow(Math.random(), 0.78) * 1.45;
+          const star = Math.random() < 0.34;
+          spawnDyn(bx, by, bz, s * Math.cos(th) * sp, u * sp + 0.16, s * Math.sin(th) * sp, 1.2 + Math.random() * 0.9, star ? 2.6 : 1.25, star ? 1 : 0);
+        }
+      }
+    }
+
+    function updateDyn(dt) {
+      let active = false;
+      const drag = Math.exp(-1.65 * dt);
+      for (let i = 0; i < MAX_DYN; i++) {
+        const o = i * DYN_STRIDE;
+        if (dynData[o + 6] <= 0) continue;
+        active = true;
+        dynData[o + 6] = Math.max(0, dynData[o + 6] - dt);
+        dynData[o + 3] *= drag;
+        dynData[o + 4] = dynData[o + 4] * drag + 0.15 * dt;
+        dynData[o + 5] *= drag;
+        dynData[o]     += dynData[o + 3] * dt;
+        dynData[o + 1] += dynData[o + 4] * dt;
+        dynData[o + 2] += dynData[o + 5] * dt;
+      }
+      if (active) dynDirty = true;
+    }
+
+    /* =====================================================================
+     * 4. MATRIX MATH
+     * ===================================================================== */
+    function mat4Perspective(fovRad, aspect, near, far) {
+      const f = 1.0 / Math.tan(fovRad * 0.5);
+      const nf = 1.0 / (near - far);
+      return new Float32Array([
+        f / aspect, 0, 0, 0,
+        0, f, 0, 0,
+        0, 0, (far + near) * nf, -1,
+        0, 0, (2 * far * near) * nf, 0
+      ]);
+    }
+
+    function mat4OrbitView(rotX, rotY, dist) {
+      const cx = Math.cos(rotX), sx = Math.sin(rotX);
+      const cy = Math.cos(rotY), sy = Math.sin(rotY);
+      const camX = dist * cx * sy;
+      const camY = dist * sx;
+      const camZ = dist * cx * cy;
+
+      let fx = -camX, fy = -camY, fz = -camZ;
+      const fl = Math.hypot(fx, fy, fz) || 1;
+      fx /= fl; fy /= fl; fz /= fl;
+
+      let rx = -fz, rz = fx;
+      const rl = Math.hypot(rx, rz) || 1;
+      rx /= rl; rz /= rl;
+
+      const ux = -rz * fy;
+      const uy = rz * fx - rx * fz;
+      const uz = rx * fy;
+
+      const view = new Float32Array([
+        rx, ux, -fx, 0,
+        0,  uy, -fy, 0,
+        rz, uz, -fz, 0,
+        -(rx * camX + rz * camZ),
+        -(ux * camX + uy * camY + uz * camZ),
+         (fx * camX + fy * camY + fz * camZ),
+        1
+      ]);
+      return { view, right: [rx, 0, rz], up: [ux, uy, uz] };
+    }
+
+    /* =====================================================================
+     * 5. SHADERS — Luminous Haute-Couture Rose-Gold on Pure Obsidian Velvet
+     * ===================================================================== */
+    const QUAD_VS = `#version 300 es
+      precision highp float;
+      const vec2 V[3] = vec2[3](vec2(-1.0,-1.0), vec2(3.0,-1.0), vec2(-1.0,3.0));
+      out vec2 vUv;
+      void main() {
+        vec2 p = V[gl_VertexID];
+        vUv = p * 0.5 + 0.5;
+        gl_Position = vec4(p, 0.0, 1.0);
+      }
+    `;
+
+    const PARTICLE_VS = `#version 300 es
+      precision highp float;
+
+      layout(location = 0) in vec3 aPos;
+      layout(location = 1) in vec3 aNorm;
+      layout(location = 2) in vec4 aSeed;   // rnd, size, phase, cmix
+      layout(location = 3) in vec3 aExtra;  // layer, style, aux
+
+      uniform mat4 uView;
+      uniform mat4 uProj;
+      uniform float uTime;
+      uniform float uPixelRatio;
+      uniform float uBeat;
+      uniform float uBeatWave;
+      uniform float uDisperse;
+      uniform float uHdrScale;
+      uniform vec3 uPointerWorld;
+      uniform float uPointerActive;
+      uniform vec3 uShockPos;
+      uniform float uShockAge;
+
+      out vec3 vColor;
+      out float vAlpha;
+      out float vStyle;
+      out float vAngle;
+
+      vec3 safeNorm(vec3 v) { return v / max(length(v), 1e-5); }
+      mat2 rot2(float a) { float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
+
+      void main() {
+        float layer = aExtra.x;
+        float style = aExtra.y;
+        float aux   = aExtra.z;
+        float rnd   = aSeed.x;
+        float ptSize = aSeed.y;
+        float phase = aSeed.z;
+        float cmix  = aSeed.w;
+
+        // Luminous Velvet Rose-Gold Palette
+        vec3 deepWine   = vec3(0.58, 0.07, 0.22);
+        vec3 velvetRose = vec3(0.98, 0.24, 0.46);
+        vec3 blushSilk  = vec3(1.00, 0.58, 0.68);
+        vec3 champagne  = vec3(1.00, 0.84, 0.60);
+        vec3 pearl      = vec3(1.00, 0.95, 0.88);
+
+        vec3 pos = aPos;
+        vec3 nrm = safeNorm(aNorm);
+
+        vec3 viewN = safeNorm((uView * vec4(nrm, 0.0)).xyz);
+        float fresnel = pow(clamp(1.0 - abs(viewN.z), 0.0, 1.0), 2.1);
+        float front   = smoothstep(-0.35, 0.55, viewN.z);
+
+        // Serene traveling heartbeat shimmer sweeping outward
+        float radial = length(pos * vec3(1.0, 0.95, 1.25));
+        float wDist = abs(radial - uBeatWave * 1.52);
+        float wave = exp(-wDist * wDist * 14.0) * smoothstep(1.0, 0.06, uBeatWave);
+
+        float breath = uBeat * 0.048 + wave * 0.036;
+        float twinkle = 0.72 + 0.28 * sin(uTime * (1.5 + rnd * 2.1) + phase * 2.6);
+        float glint = pow(max(0.0, sin(uTime * (2.0 + rnd * 2.6) + phase * 5.2)), 8.0);
+
+        vec3 col = velvetRose;
+        float alpha = 0.20;
+
+        if (layer < 0.5) {
+          // Layer 0: Translucent Velvet-Rose Surface Dust
+          pos += nrm * breath;
+          float vGrad = clamp((pos.y + 1.08) * 0.48, 0.0, 1.0);
+          col = mix(deepWine, velvetRose, smoothstep(0.02, 0.62, vGrad));
+          col = mix(col, blushSilk, fresnel * 0.65 + wave * 0.42);
+          col = mix(col, champagne, fresnel * 0.28 * vGrad + wave * 0.26);
+          alpha = mix(0.095, 0.265, front) + fresnel * 0.34;
+          alpha *= (0.82 + 0.18 * twinkle + wave * 0.55 + uBeat * 0.18);
+
+        } else if (layer < 1.5) {
+          // Layer 1: Sculpted Couture Silk Filaments (concentric & meridional curves)
+          pos += nrm * (breath * 1.03);
+          float flow = fract(phase / 6.283185 + uTime * (aux > 0.5 ? 0.105 : 0.068) + cmix * 0.8);
+          float pulse = pow(max(0.0, sin(flow * 6.283185)), 4.6);
+          col = mix(velvetRose, blushSilk, 0.36 + fresnel * 0.45);
+          col = mix(col, champagne, pulse * 0.72 + fresnel * 0.20);
+          col = mix(col, pearl, pulse * 0.22);
+          alpha = mix(0.09, 0.26, front) + fresnel * 0.28;
+          alpha *= (0.68 + pulse * 1.25 + wave * 0.45);
+          ptSize *= (0.95 + pulse * 0.32);
+
+        } else if (layer < 2.5) {
+          // Layer 2: Crisp Luminous Silhouette Embroidery Seam
+          pos += nrm * (breath * 1.06);
+          float flowRim = pow(max(0.0, sin(phase * 2.0 - uTime * 1.05)), 4.5);
+          col = mix(blushSilk, champagne, 0.35 + flowRim * 0.55);
+          col = mix(col, pearl, flowRim * 0.28);
+          alpha = (0.28 + fresnel * 0.36 + flowRim * 0.34 + wave * 0.32) * (0.86 + 0.14 * twinkle);
+          ptSize *= (0.98 + flowRim * 0.30);
+
+        } else if (layer < 3.5) {
+          // Layer 3: Exquisite Pavé Diamond 4-Point Micro-Glints
+          pos += nrm * (breath * 1.10 + 0.012);
+          col = mix(blushSilk, pearl, 0.62 + glint * 0.38);
+          col = mix(col, champagne, rnd * 0.52);
+          alpha = (mix(0.24, 0.92, front) + fresnel * 0.30) * (0.36 + glint * 1.45 + wave * 0.55);
+          ptSize *= (0.72 + glint * 0.72);
+
+        } else {
+          // Layer 4: Whisper-Graceful Rising Candlelight Motes
+          float life = fract(uTime * aux * 0.50 + rnd);
+          float env = smoothstep(0.0, 0.16, life) * smoothstep(1.0, 0.22, life);
+          pos += nrm * (0.04 + life * 0.42);
+          pos.y += life * (0.48 + cmix * 0.78);
+          pos.x += sin(life * 5.0 + phase) * 0.09;
+          pos.z += cos(life * 4.2 + phase) * 0.07;
+          col = mix(blushSilk, champagne, smoothstep(0.12, 0.88, rnd));
+          alpha = env * (style > 0.5 ? 0.62 * (0.48 + 0.98 * glint) : 0.36);
+        }
+
+        // Gentle double-click blossom dissolve & reform
+        if (uDisperse > 0.001) {
+          float d = uDisperse;
+          float ease = d * d * (3.0 - 2.0 * d);
+          vec3 dir = safeNorm(pos + vec3(0.001 * sin(phase), 0.001, 0.001 * cos(phase)));
+          float spreadR = 1.65 + pow(rnd, 0.75) * 2.45;
+          vec3 bloomPos = dir * spreadR;
+          bloomPos.xz = rot2(ease * (1.2 + rnd * 1.8) * (rnd > 0.5 ? 1.0 : -1.0)) * bloomPos.xz;
+          bloomPos.y += sin(phase * 3.0 + uTime * 0.5) * 0.28 * ease;
+          pos = mix(pos, bloomPos, ease);
+          col = mix(col, champagne, ease * 0.28 * rnd);
+        }
+
+        // Pointer magnetic shimmer
+        if (uPointerActive > 0.01) {
+          vec3 toP = pos - uPointerWorld;
+          float pd = length(toP);
+          float inf = exp(-pd * pd * 2.1) * uPointerActive;
+          if (inf > 0.005) {
+            pos += safeNorm(toP) * inf * 0.11;
+            col = mix(col, champagne, inf * 0.62);
+            alpha *= (1.0 + inf * 0.82);
+          }
+        }
+
+        // Crisp radiant click ripple wave
+        if (uShockAge < 2.2) {
+          float sd = length(pos - uShockPos);
+          float sr = uShockAge * 2.3;
+          float ring = exp(-pow(sd - sr, 2.0) * 16.0) * exp(-uShockAge * 1.45);
+          pos += safeNorm(pos - uShockPos) * ring * 0.18;
+          col = mix(col, mix(champagne, pearl, 0.5), ring * 0.78);
+          alpha *= (1.0 + ring * 1.85);
+          ptSize *= (1.0 + ring * 0.35);
+        }
+
+        vec4 vp = uView * vec4(pos, 1.0);
+        gl_Position = uProj * vp;
+        float vd = max(1.2, -vp.z);
+        gl_PointSize = clamp(ptSize * (8.8 / vd) * uPixelRatio, 1.05 * uPixelRatio, 22.0 * uPixelRatio);
+
+        vColor = col * uHdrScale;
+        vAlpha = alpha;
+        vStyle = style;
+        vAngle = phase + uTime * (rnd - 0.5) * 0.28;
+      }
+    `;
+
+    const DYN_VS = `#version 300 es
+      precision highp float;
+      layout(location = 0) in vec3 aPos;
+      layout(location = 1) in vec2 aLife;
+      layout(location = 2) in vec2 aMeta; // size, style
+
+      uniform mat4 uView;
+      uniform mat4 uProj;
+      uniform float uPixelRatio;
+      uniform float uHdrScale;
+
+      out vec3 vColor;
+      out float vAlpha;
+      out float vStyle;
+      out float vAngle;
+
+      void main() {
+        if (aLife.x <= 0.0) {
+          gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+          gl_PointSize = 0.0;
+          vColor = vec3(0.0); vAlpha = 0.0; vStyle = 0.0; vAngle = 0.0;
+          return;
+        }
+        vec4 vp = uView * vec4(aPos, 1.0);
+        if (vp.z > -0.9) {
+          gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+          gl_PointSize = 0.0;
+          vColor = vec3(0.0); vAlpha = 0.0; vStyle = 0.0; vAngle = 0.0;
+          return;
+        }
+        float norm = clamp(aLife.x / max(aLife.y, 0.001), 0.0, 1.0);
+        gl_Position = uProj * vp;
+        float vd = max(1.2, -vp.z);
+        gl_PointSize = clamp(aMeta.x * (9.0 / vd) * uPixelRatio * (0.65 + 0.42 * norm), 1.1 * uPixelRatio, 18.0 * uPixelRatio);
+
+        vec3 blush = vec3(1.00, 0.54, 0.66);
+        vec3 gold  = vec3(1.00, 0.85, 0.62);
+        vColor = mix(blush, gold, norm * 0.72) * uHdrScale;
+        vAlpha = smoothstep(0.0, 0.24, norm) * smoothstep(1.0, 0.88, norm) * 0.82;
+        vStyle = aMeta.y;
+        vAngle = norm * 2.4;
+      }
+    `;
+
+    const PARTICLE_FS = `#version 300 es
+      precision highp float;
+
+      in vec3 vColor;
+      in float vAlpha;
+      in float vStyle;
+      in float vAngle;
+
+      out vec4 fragColor;
+
+      void main() {
+        if (vAlpha <= 0.0015) discard;
+        vec2 uv = gl_PointCoord - 0.5;
+        float d = length(uv) * 2.0;
+        if (d > 1.0) discard;
+
+        float mask = 0.0;
+        if (vStyle < 0.5) {
+          float core = exp(-d * d * 6.0);
+          float halo = pow(max(0.0, 1.0 - d), 2.2) * 0.34;
+          mask = (core + halo) * (1.0 - d * d * 0.28);
+        } else {
+          float ca = cos(vAngle), sa = sin(vAngle);
+          vec2 ruv = mat2(ca, -sa, sa, ca) * uv;
+          float sx = exp(-abs(ruv.y) * 30.0) * pow(max(0.0, 1.0 - abs(ruv.x) * 2.0), 2.2);
+          float sy = exp(-abs(ruv.x) * 30.0) * pow(max(0.0, 1.0 - abs(ruv.y) * 2.0), 2.2);
+          float core = exp(-d * d * 20.0);
+          float halo = pow(max(0.0, 1.0 - d), 2.8) * 0.28;
+          mask = core + (sx + sy) * 0.82 + halo;
+        }
+        fragColor = vec4(vColor * mask * vAlpha, vAlpha * mask);
+      }
+    `;
+
+    const BRIGHT_FS = `#version 300 es
+      precision highp float;
+      in vec2 vUv;
+      uniform sampler2D uTex;
+      uniform float uHdrUnpack;
+      out vec4 fragColor;
+      void main() {
+        vec3 c = texture(uTex, vUv).rgb * uHdrUnpack;
+        float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        float soft = smoothstep(0.16, 0.90, lum);
+        fragColor = vec4(c * soft * 0.92, 1.0);
+      }
+    `;
+
+    const BLUR_FS = `#version 300 es
+      precision highp float;
+      in vec2 vUv;
+      uniform sampler2D uTex;
+      uniform vec2 uDir;
+      out vec4 fragColor;
+      void main() {
+        vec3 s = texture(uTex, vUv).rgb * 0.227027;
+        s += texture(uTex, vUv + uDir * 1.384615).rgb * 0.316216;
+        s += texture(uTex, vUv - uDir * 1.384615).rgb * 0.316216;
+        s += texture(uTex, vUv + uDir * 3.230769).rgb * 0.070270;
+        s += texture(uTex, vUv - uDir * 3.230769).rgb * 0.070270;
+        fragColor = vec4(s, 1.0);
+      }
+    `;
+
+    const COMPOSITE_FS = `#version 300 es
+      precision highp float;
+      in vec2 vUv;
+      uniform sampler2D uSceneTex;
+      uniform sampler2D uBloom1;
+      uniform sampler2D uBloom2;
+      uniform sampler2D uBloom3;
+      uniform vec2 uRes;
+      uniform float uTime;
+      uniform float uBeat;
+      uniform float uHdrUnpack;
+      out vec4 fragColor;
+
+      float hash21(vec2 p) {
+        p = fract(p * vec2(234.34, 435.345));
+        p += dot(p, p + 34.23);
+        return fract(p.x * p.y);
+      }
+
+      vec3 toneMapJewel(vec3 c) {
+        float peak = max(c.r, max(c.g, c.b));
+        if (peak <= 1e-5) return vec3(0.0);
+        float mapped = peak / (1.0 + peak * 0.72);
+        vec3 huePreserved = c * (mapped / peak);
+        float hot = smoothstep(1.5, 4.2, peak);
+        return clamp(mix(huePreserved, vec3(1.00, 0.95, 0.90), hot * 0.36), 0.0, 1.0);
+      }
+
+      void main() {
+        vec2 aspect = vec2(uRes.x / max(uRes.y, 1.0), 1.0);
+        vec2 p = (vUv - 0.5) * aspect;
+
+        // Pure deep obsidian velvet sky with whispered warm rose-breath strictly behind the heart
+        vec3 bgOuter = vec3(0.012, 0.006, 0.018);
+        vec3 bgInner = vec3(0.072, 0.018, 0.042);
+        float halo = exp(-dot(p, p) * 2.25);
+        vec3 sky = mix(bgOuter, bgInner, halo * (0.88 + uBeat * 0.28));
+
+        vec3 scene = texture(uSceneTex, vUv).rgb * uHdrUnpack;
+        vec3 b1 = texture(uBloom1, vUv).rgb;
+        vec3 b2 = texture(uBloom2, vUv).rgb;
+        vec3 b3 = texture(uBloom3, vUv).rgb;
+        vec3 bloom = (b1 * 0.45 + b2 * 0.48 + b3 * 0.36) * 0.92;
+
+        vec3 col = sky + scene * 1.06 + bloom;
+        col = toneMapJewel(col * 1.32);
+        col = pow(max(col, 0.0), vec3(1.0 / 1.05));
+
+        float vig = smoothstep(1.26, 0.35, length((vUv - 0.5) * vec2(1.18, 1.08)));
+        col *= mix(0.74, 1.0, vig);
+        col += (hash21(gl_FragCoord.xy + fract(uTime) * 13.0) - 0.5) / 255.0 * 1.25;
+
+        fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+      }
+    `;
+
+    /* =====================================================================
+     * 6. WEBGL2 PIPELINE
+     * ===================================================================== */
+    function compile(gl, type, src) {
+      const s = gl.createShader(type);
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+      return s;
+    }
+
+    function program(gl, vs, fs) {
+      const p = gl.createProgram();
+      const v = compile(gl, gl.VERTEX_SHADER, vs);
+      const f = compile(gl, gl.FRAGMENT_SHADER, fs);
+      gl.attachShader(p, v); gl.attachShader(p, f);
+      gl.linkProgram(p);
+      gl.deleteShader(v); gl.deleteShader(f);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+      return p;
+    }
+
+    function makeFBO(gl, w, h, useFloat) {
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      if (useFloat) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+      else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      const fbo = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+      const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      return { fbo, tex, w, h, ok };
+    }
+
+    function dropFBO(gl, f) {
+      if (!f) return;
+      gl.deleteTexture(f.tex);
+      gl.deleteFramebuffer(f.fbo);
+    }
+
+    function startWebGL2() {
+      const gl = canvas.getContext('webgl2', {
+        antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance'
+      });
+      if (!gl) return false;
+
+      let useFloat = Boolean(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
+      if (useFloat) {
+        const probe = makeFBO(gl, 4, 4, true);
+        if (!probe.ok) useFloat = false;
+        dropFBO(gl, probe);
+      }
+      const hdrScale = useFloat ? 1.0 : 0.25;
+      const hdrUnpack = 1.0 / hdrScale;
+
+      const progP = program(gl, PARTICLE_VS, PARTICLE_FS);
+      const progD = program(gl, DYN_VS, PARTICLE_FS);
+      const progBr = program(gl, QUAD_VS, BRIGHT_FS);
+      const progBl = program(gl, QUAD_VS, BLUR_FS);
+      const progC = program(gl, QUAD_VS, COMPOSITE_FS);
+
+      const isCompact = window.innerWidth < 700;
+      const heart = buildHeartParticles(isCompact);
+
+      const vaoStatic = gl.createVertexArray();
+      gl.bindVertexArray(vaoStatic);
+      const vboStatic = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, vboStatic);
+      gl.bufferData(gl.ARRAY_BUFFER, heart.data, gl.STATIC_DRAW);
+      const S = heart.stride * 4;
+      gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, S, 0);
+      gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, S, 12);
+      gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, S, 24);
+      gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 3, gl.FLOAT, false, S, 40);
+
+      const vaoDyn = gl.createVertexArray();
+      gl.bindVertexArray(vaoDyn);
+      const vboDyn = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, vboDyn);
+      gl.bufferData(gl.ARRAY_BUFFER, dynData, gl.DYNAMIC_DRAW);
+      const DS = DYN_STRIDE * 4;
+      gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, DS, 0);
+      gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, DS, 24);
+      gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, DS, 32);
+
+      const vaoQuad = gl.createVertexArray();
+      gl.bindVertexArray(null);
+
+      const locs = (p, arr) => Object.fromEntries(arr.map(k => [k, gl.getUniformLocation(p, k)]));
+      const uP = locs(progP, ['uView','uProj','uTime','uPixelRatio','uBeat','uBeatWave','uDisperse','uHdrScale','uPointerWorld','uPointerActive','uShockPos','uShockAge']);
+      const uD = locs(progD, ['uView','uProj','uPixelRatio','uHdrScale']);
+      const uBr = locs(progBr, ['uTex','uHdrUnpack']);
+      const uBl = locs(progBl, ['uTex','uDir']);
+      const uC = locs(progC, ['uSceneTex','uBloom1','uBloom2','uBloom3','uRes','uTime','uBeat','uHdrUnpack']);
+
+      let w = 1, h = 1, dpr = 1;
+      let fboScene, fboB1A, fboB1B, fboB2A, fboB2B, fboB3A, fboB3B;
+
+      function resize() {
+        dpr = Math.min(window.devicePixelRatio || 1, 2.0);
+        w = Math.max(2, Math.floor(window.innerWidth * dpr));
+        h = Math.max(2, Math.floor(window.innerHeight * dpr));
+        canvas.width = w;
+        canvas.height = h;
+        [fboScene, fboB1A, fboB1B, fboB2A, fboB2B, fboB3A, fboB3B].forEach(f => dropFBO(gl, f));
+        fboScene = makeFBO(gl, w, h, useFloat);
+        fboB1A = makeFBO(gl, Math.max(2, w >> 1), Math.max(2, h >> 1), useFloat);
+        fboB1B = makeFBO(gl, Math.max(2, w >> 1), Math.max(2, h >> 1), useFloat);
+        fboB2A = makeFBO(gl, Math.max(2, w >> 2), Math.max(2, h >> 2), useFloat);
+        fboB2B = makeFBO(gl, Math.max(2, w >> 2), Math.max(2, h >> 2), useFloat);
+        fboB3A = makeFBO(gl, Math.max(2, w >> 3), Math.max(2, h >> 3), useFloat);
+        fboB3B = makeFBO(gl, Math.max(2, w >> 3), Math.max(2, h >> 3), useFloat);
+      }
+      resize();
+      window.addEventListener('resize', resize);
+
+      function blur(src, tmp, dst) {
+        gl.useProgram(progBl);
+        gl.uniform1i(uBl.uTex, 0);
+        gl.activeTexture(gl.TEXTURE0);
+
+        gl.bindFramebuffer(gl.FRAMEBUFFER, tmp.fbo);
+        gl.viewport(0, 0, tmp.w, tmp.h);
+        gl.bindTexture(gl.TEXTURE_2D, src.tex);
+        gl.uniform2f(uBl.uDir, 1.0 / src.w, 0.0);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+        gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
+        gl.viewport(0, 0, dst.w, dst.h);
+        gl.bindTexture(gl.TEXTURE_2D, tmp.tex);
+        gl.uniform2f(uBl.uDir, 0.0, 1.0 / tmp.h);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
+
+      let prev = performance.now();
+      let elapsed = 0;
+      let beatCycle = 0;
+      let lastTrail = 0;
+      const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      function frame(now) {
+        requestAnimationFrame(frame);
+        const dt = Math.min(0.05, Math.max(0.001, (now - prev) / 1000));
+        prev = now;
+        elapsed += dt * (reduced ? 0.55 : 1.0);
+
+        beatCycle = (beatCycle + dt / 1.92) % 1.0;
+        const lub = Math.exp(-Math.pow((beatCycle - 0.12) / 0.048, 2.0));
+        const dub = 0.54 * Math.exp(-Math.pow((beatCycle - 0.27) / 0.044, 2.0));
+        const beat = Math.min(1.2, lub + dub + state.pulseBoost);
+        const beatWave = beatCycle < 0.09 ? 0.0 : clamp((beatCycle - 0.09) / 0.72, 0.0, 1.0);
+        state.pulseBoost = Math.max(0, state.pulseBoost - dt * 1.4);
+
+        const tgtD = state.bloomOpen ? 1.0 : 0.0;
+        state.disperseVel = (state.disperseVel + (tgtD - state.disperse) * 5.2 * dt) * Math.exp(-3.4 * dt);
+        state.disperse = clamp(state.disperse + state.disperseVel * dt, 0.0, 1.04);
+
+        if (!state.isDragging) {
+          state.targetRotY += state.velRotY * dt;
+          state.targetRotX += state.velRotX * dt;
+          state.velRotY *= Math.exp(-3.8 * dt);
+          state.velRotX *= Math.exp(-3.8 * dt);
+          state.targetRotY += (reduced ? 0.04 : 0.11) * dt;
+          state.targetRotX = lerp(state.targetRotX, 0.06 + Math.sin(elapsed * 0.26) * 0.04, 0.4 * dt);
+        }
+        state.targetRotX = clamp(state.targetRotX, -0.75, 0.78);
+        state.rotY = lerp(state.rotY, state.targetRotY, 1 - Math.exp(-6.8 * dt));
+        state.rotX = lerp(state.rotX, state.targetRotX, 1 - Math.exp(-6.8 * dt));
+        state.distance = lerp(state.distance, state.targetDistance, 1 - Math.exp(-6.0 * dt));
+
+        const aspect = w / h;
+        const fov = 38 * Math.PI / 180;
+        const proj = mat4Perspective(fov, aspect, 0.1, 30.0);
+        const cam = mat4OrbitView(state.rotX, state.rotY, state.distance);
+
+        const tanH = Math.tan(fov * 0.5);
+        const wx = state.pointerNDCX * tanH * aspect * state.distance;
+        const wy = state.pointerNDCY * tanH * state.distance;
+        const pwx = cam.right[0] * wx + cam.up[0] * wy;
+        const pwy = cam.right[1] * wx + cam.up[1] * wy;
+        const pwz = cam.right[2] * wx + cam.up[2] * wy;
+        state.pointerWorld[0] = pwx;
+        state.pointerWorld[1] = pwy;
+        state.pointerWorld[2] = pwz;
+
+        if (state.pointerActive > 0.4 && !state.isDragging && elapsed - lastTrail > 0.036) {
+          lastTrail = elapsed;
+          spawnDyn(
+            pwx + (Math.random() - 0.5) * 0.06,
+            pwy + (Math.random() - 0.5) * 0.06,
+            pwz + (Math.random() - 0.5) * 0.06,
+            (Math.random() - 0.5) * 0.14,
+            0.12 + Math.random() * 0.16,
+            (Math.random() - 0.5) * 0.14,
+            0.8 + Math.random() * 0.45,
+            Math.random() < 0.4 ? 2.2 : 1.2,
+            Math.random() < 0.4 ? 1 : 0
+          );
+        }
+
+        state.pointerActive = Math.max(0, state.pointerActive - dt * 0.75);
+        state.shockAge += dt;
+
+        updateDyn(dt);
+        if (dynDirty) {
+          gl.bindBuffer(gl.ARRAY_BUFFER, vboDyn);
+          gl.bufferSubData(gl.ARRAY_BUFFER, 0, dynData);
+          dynDirty = false;
+        }
+
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fboScene.fbo);
+        gl.viewport(0, 0, w, h);
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.ONE, gl.ONE);
+
+        gl.useProgram(progP);
+        gl.bindVertexArray(vaoStatic);
+        gl.uniformMatrix4fv(uP.uView, false, cam.view);
+        gl.uniformMatrix4fv(uP.uProj, false, proj);
+        gl.uniform1f(uP.uTime, elapsed);
+        gl.uniform1f(uP.uPixelRatio, dpr);
+        gl.uniform1f(uP.uBeat, beat);
+        gl.uniform1f(uP.uBeatWave, beatWave);
+        gl.uniform1f(uP.uDisperse, state.disperse);
+        gl.uniform1f(uP.uHdrScale, hdrScale);
+        gl.uniform3fv(uP.uPointerWorld, state.pointerWorld);
+        gl.uniform1f(uP.uPointerActive, state.pointerActive);
+        gl.uniform3fv(uP.uShockPos, state.shockPos);
+        gl.uniform1f(uP.uShockAge, state.shockAge);
+        gl.drawArrays(gl.POINTS, 0, heart.count);
+
+        gl.useProgram(progD);
+        gl.bindVertexArray(vaoDyn);
+        gl.uniformMatrix4fv(uD.uView, false, cam.view);
+        gl.uniformMatrix4fv(uD.uProj, false, proj);
+        gl.uniform1f(uD.uPixelRatio, dpr);
+        gl.uniform1f(uD.uHdrScale, hdrScale);
+        gl.drawArrays(gl.POINTS, 0, MAX_DYN);
+
+        gl.disable(gl.BLEND);
+
+        gl.bindVertexArray(vaoQuad);
+        gl.useProgram(progBr);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fboB1B.fbo);
+        gl.viewport(0, 0, fboB1B.w, fboB1B.h);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, fboScene.tex);
+        gl.uniform1i(uBr.uTex, 0);
+        gl.uniform1f(uBr.uHdrUnpack, hdrUnpack);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+        blur(fboB1B, fboB1A, fboB1B);
+        blur(fboB1B, fboB2A, fboB2B);
+        blur(fboB2B, fboB3A, fboB3B);
+
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.viewport(0, 0, w, h);
+        gl.useProgram(progC);
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, fboScene.tex); gl.uniform1i(uC.uSceneTex, 0);
+        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, fboB1B.tex); gl.uniform1i(uC.uBloom1, 1);
+        gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, fboB2B.tex); gl.uniform1i(uC.uBloom2, 2);
+        gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, fboB3B.tex); gl.uniform1i(uC.uBloom3, 3);
+        gl.uniform2f(uC.uRes, w, h);
+        gl.uniform1f(uC.uTime, elapsed);
+        gl.uniform1f(uC.uBeat, beat);
+        gl.uniform1f(uC.uHdrUnpack, hdrUnpack);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
+
+      requestAnimationFrame(frame);
+      return true;
+    }
+
+    /* =====================================================================
+     * 7. SILENT INTERACTION
+     * ===================================================================== */
+    const pointers = new Map();
+    let prevPinch = null;
+
+    canvas.addEventListener('pointerdown', (e) => {
+      canvas.setPointerCapture(e.pointerId);
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pointers.size === 1) {
+        state.isDragging = true;
+        state.dragMoved = false;
+        state.lastX = e.clientX;
+        state.lastY = e.clientY;
+        state.velRotX = 0;
+        state.velRotY = 0;
+      } else {
+        state.isDragging = false;
+      }
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+      const rect = canvas.getBoundingClientRect();
+      state.pointerNDCX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      state.pointerNDCY = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
+      state.pointerActive = 1.0;
+
+      if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pointers.size === 2) {
+        const pts = Array.from(pointers.values());
+        const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        if (prevPinch !== null) state.targetDistance = clamp(state.targetDistance - (d - prevPinch) * 0.012, 3.2, 8.8);
+        prevPinch = d;
+        state.dragMoved = true;
+        return;
+      }
+      if (!state.isDragging) return;
+      const dx = e.clientX - state.lastX;
+      const dy = e.clientY - state.lastY;
+      if (Math.hypot(dx, dy) > 2) state.dragMoved = true;
+      state.lastX = e.clientX;
+      state.lastY = e.clientY;
+      state.targetRotY -= dx * 0.0062;
+      state.targetRotX = clamp(state.targetRotX + dy * 0.0052, -0.75, 0.78);
+      state.velRotY = -dx * 0.08;
+      state.velRotX = dy * 0.068;
+    });
+
+    function onUp(e) {
+      pointers.delete(e.pointerId);
+      if (pointers.size < 2) prevPinch = null;
+      if (pointers.size === 0) {
+        if (state.isDragging && !state.dragMoved) {
+          const now = performance.now();
+          if (now - state.lastClickTime < 280) {
+            state.bloomOpen = !state.bloomOpen;
+            state.pulseBoost = 0.50;
+            state.shockPos = [0, 0, 0];
+            state.shockAge = 0;
+            spawnDelicateBurst(0, 0, 0);
+          } else {
+            const rect = canvas.getBoundingClientRect();
+            const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+            const ny = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
+            const aspect = rect.width / Math.max(rect.height, 1);
+            const tanH = Math.tan(19 * Math.PI / 180);
+            const cam = mat4OrbitView(state.rotX, state.rotY, state.distance);
+            const wx = nx * tanH * aspect * state.distance * 0.7;
+            const wy = ny * tanH * state.distance * 0.7;
+            const bx = cam.right[0] * wx + cam.up[0] * wy;
+            const by = cam.right[1] * wx + cam.up[1] * wy;
+            const bz = cam.right[2] * wx + cam.up[2] * wy;
+            state.shockPos = [bx, by, bz];
+            state.shockAge = 0;
+            state.pulseBoost = 0.36;
+            spawnDelicateBurst(bx, by, bz);
+          }
+          state.lastClickTime = now;
+        }
+        state.isDragging = false;
+      }
+    }
+    canvas.addEventListener('pointerup', onUp);
+    canvas.addEventListener('pointercancel', onUp);
+    canvas.addEventListener('pointerleave', () => { state.pointerActive *= 0.25; });
+
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      state.targetDistance = clamp(state.targetDistance + e.deltaY * 0.0025, 3.2, 8.8);
+    }, { passive: false });
+
+    /* =====================================================================
+     * 8. CANVAS 2D FALLBACK
+     * ===================================================================== */
+    function startFallback() {
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      const pts = [];
+      for (let i = 0; i < 2200; i++) {
+        const t = sampleUniformT(Math.random());
+        const r = 0.2 + Math.pow(Math.random(), 0.45) * 0.8;
+        const [x, y] = heartContour(t);
+        pts.push({ x: x * r, y: -y * r, z: (Math.random() - 0.5) * 0.5, s: 0.7 + Math.random() * 1.3, p: Math.random() * 6.28 });
+      }
+      function resize() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = window.innerWidth * dpr;
+        canvas.height = window.innerHeight * dpr;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      resize();
+      window.addEventListener('resize', resize);
+      const t0 = performance.now();
+      function frame(now) {
+        const t = (now - t0) / 1000;
+        const w = window.innerWidth, h = window.innerHeight;
+        ctx.fillStyle = '#060208';
+        ctx.fillRect(0, 0, w, h);
+        const scale = Math.min(w, h) * 0.28 * (1 + 0.045 * Math.pow(Math.max(0, Math.sin(t * 3.1)), 6));
+        const cy = Math.cos(t * 0.14), sy = Math.sin(t * 0.14);
+        ctx.globalCompositeOperation = 'lighter';
+        for (const p of pts) {
+          const rx = p.x * cy - p.z * sy;
+          ctx.fillStyle = `rgba(248, 108, 148, ${(0.20 + 0.12 * Math.sin(t * 1.6 + p.p)).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(w * 0.5 + rx * scale, h * 0.5 + p.y * scale, p.s, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalCompositeOperation = 'source-over';
+        requestAnimationFrame(frame);
+      }
+      requestAnimationFrame(frame);
+    }
+
+    if (!startWebGL2()) startFallback();
+  })();
+  </script>
+</body>
+</html>
